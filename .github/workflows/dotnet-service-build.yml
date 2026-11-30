@@ -897,12 +897,25 @@ jobs:
             | docker buildx build ${BUILDER:+--builder "$BUILDER"} --progress plain --build-arg "STAMP=$(date +%s%N)" -f - "$DIR"
           echo "NuGet cache mount: restored $(find "$DIR" -mindepth 2 -maxdepth 2 -type d | wc -l) package versions"
           # <<< nuget-mount-seed
+      # This runner's BuildKit starts empty, so the build read the SDK base (357 MB) from nora
+      # on us-iota in every run: 7 of them inside the 12 minutes of HostNetworkInterfaceSaturated
+      # (2026-11-30). The Dockerfile's nora bases come as OCI layouts from the cache next to the
+      # runners; no layout = the FROM is pulled as written.
+      - name: base images from the runner cache
+        id: test-bases
+        if: ${{ inputs.docker-test-target != '' }}
+        continue-on-error: true
+        uses: maestra-io/github-actions/nora-base-layout@b29d03d10663f10866a85ce9e6a8a7d4fc772333 # v1.122.0
+        with:
+          dockerfile: ${{ inputs.dockerfile }}
+          name: test
       - if: ${{ inputs.docker-test-target != '' }}
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: ${{ inputs.dockerfile }}
           target: ${{ inputs.docker-test-target }}
+          build-contexts: ${{ steps.test-bases.outputs.contexts }}
           load: true
           tags: local/${{ inputs.docker-test-target }}:latest
           build-args: BASE_REFRESH=${{ steps.week.outputs.week }}
@@ -1065,7 +1078,7 @@ jobs:
       # setup-dotnet's inputs, the SDKs from nora raw instead of builds.dotnet.microsoft.com
       # (dotnet-nora, README; issues-maestra#1649).
       - if: ${{ inputs.docker-test-target == '' && (inputs.test-command == '' || (inputs.test-image == '' && hashFiles('**/*.csproj') != '')) }}
-        uses: maestra-io/github-actions/dotnet-nora@d69f9e8a1ecffa04b18cf1096f88fa38f5bd4b42 # v1.106.7
+        uses: maestra-io/github-actions/dotnet-nora@f94fb6af4c103d49c6b6061267fc1f9fbd484d98 # v1.122.3
         with:
           dotnet-version: |
             ${{ steps.sdk.outputs.version }}
@@ -1266,6 +1279,14 @@ jobs:
           # <<< layer-cache
       # Only when it exports a gha cache: without one (a NuGet cache mount, a token layer)
       # this build filled nothing the images legs read and re-downloaded every package.
+      - name: base images from the runner cache (base image)
+        id: base-bases
+        if: ${{ needs.version.outputs.base-name != '' && (github.event_name != 'pull_request' || inputs.pr-images) && steps.cache-base.outputs.to != '' }}
+        continue-on-error: true
+        uses: maestra-io/github-actions/nora-base-layout@b29d03d10663f10866a85ce9e6a8a7d4fc772333 # v1.122.0
+        with:
+          dockerfile: ${{ needs.version.outputs.base-dockerfile }}
+          name: test-base
       - name: base image ${{ needs.version.outputs.base-name }}
         if: ${{ needs.version.outputs.base-name != '' && (github.event_name != 'pull_request' || inputs.pr-images) && steps.cache-base.outputs.to != '' }}
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -1274,6 +1295,7 @@ jobs:
           file: ${{ needs.version.outputs.base-dockerfile }}
           target: ${{ needs.version.outputs.base-target }}
           build-args: BASE_REFRESH=${{ steps.week.outputs.week }}
+          build-contexts: ${{ steps.base-bases.outputs.contexts }}
           outputs: type=cacheonly
           secret-files: |
             PRIVATE_PACKAGES_TOKEN=${{ runner.temp }}/packages-token/PRIVATE_PACKAGES_TOKEN
@@ -1988,7 +2010,7 @@ jobs:
           # <<< sdk-version
       # No dotnet-version and no global.json: the runner image's SDK.
       - if: ${{ steps.cpm.outputs.props != '[]' && (steps.sdk.outputs.version != '' || hashFiles('global.json') != '') }}
-        uses: maestra-io/github-actions/dotnet-nora@d69f9e8a1ecffa04b18cf1096f88fa38f5bd4b42 # v1.106.7
+        uses: maestra-io/github-actions/dotnet-nora@f94fb6af4c103d49c6b6061267fc1f9fbd484d98 # v1.122.3
         with:
           dotnet-version: ${{ steps.sdk.outputs.version }}
           global-json-file: ${{ steps.sdk.outputs.file }}
