@@ -35,13 +35,15 @@ runs:
   steps:
     # The asset comes from the cache next to the runners when it is there: nora-asset.sh
     # (fetch-pinned.sh) takes a cached file only with the pinned sha256.
-    - name: asset cache
+    - name: asset cache (restore)
+      id: asset-cache
       if: ${{ inputs.file == '' }}
       continue-on-error: true
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/nora-asset/${{ inputs.sha256 }}
-        key: nora-asset-${{ inputs.sha256 }}
+        key: nora-asset-${{ inputs.sha256 }}-${{ github.run_id }}
+        restore-keys: nora-asset-${{ inputs.sha256 }}
     - name: ${{ inputs.bin || 'asset' }} through nora
       id: fetch
       shell: bash
@@ -52,3 +54,22 @@ runs:
         ASSET_MEMBER: ${{ inputs.member }}
         ASSET_FILE: ${{ inputs.file }}
       run: bash "${GITHUB_ACTION_PATH}/nora-asset.sh"
+    # The cache bucket drops an entry 10 days after it was written, used or not: the saved key
+    # ends in a 5-day counter, so an entry restored under an older one is saved again from here.
+    - id: asset-key
+      if: ${{ inputs.file == '' }}
+      shell: bash
+      env:
+        KEY: nora-asset-${{ inputs.sha256 }}-
+        MATCHED: ${{ steps.asset-cache.outputs.cache-matched-key }}
+        PROBE: ${{ runner.temp }}/nora-asset/${{ inputs.sha256 }}
+      run: |
+        key="$KEY$(( $(date +%s) / 432000 ))"
+        [ "$key" = "$MATCHED" ] || [ -z "$(ls -A "$PROBE" 2>/dev/null)" ] || echo "key=$key" >> "$GITHUB_OUTPUT"
+    - name: asset cache (save)
+      if: ${{ steps.asset-key.outputs.key != '' }}
+      continue-on-error: true
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/nora-asset/${{ inputs.sha256 }}
+        key: ${{ steps.asset-key.outputs.key }}

@@ -1149,7 +1149,9 @@ jobs:
           ids=$(docker image ls --no-trunc --format '{{.Repository}} {{.ID}}' \
             | awk '$1 ~ /^packages\.maestra\.io\// {print $2}' | sort -u)
           [ -n "$ids" ] || { echo "nora image cache: no packages.maestra.io images"; exit 0; }
-          key="nora-images-image-$(sha256sum <<<"$ids" | cut -c1-16)"
+          # The cache bucket drops an entry 10 days after it was written, used or not: the 5-day
+          # counter gives a restored entry a new key, so it is saved again from this runner.
+          key="nora-images-image-$(sha256sum <<<"$ids" | cut -c1-16)-$(( $(date +%s) / 432000 ))"
           [ "$key" != "$MATCHED" ] || { echo "nora image cache: unchanged ($key)"; exit 0; }
           mkdir -p "$RUNNER_TEMP/nora-images"
           # shellcheck disable=SC2086 # one ID per word
@@ -1487,7 +1489,9 @@ jobs:
           ids=$(docker image ls --no-trunc --format '{{.Repository}} {{.ID}}' \
             | awk '$1 ~ /^packages\.maestra\.io\// {print $2}' | sort -u)
           [ -n "$ids" ] || { echo "nora image cache: no packages.maestra.io images"; exit 0; }
-          key="nora-images-deps-image-$(sha256sum <<<"$ids" | cut -c1-16)"
+          # The cache bucket drops an entry 10 days after it was written, used or not: the 5-day
+          # counter gives a restored entry a new key, so it is saved again from this runner.
+          key="nora-images-deps-image-$(sha256sum <<<"$ids" | cut -c1-16)-$(( $(date +%s) / 432000 ))"
           [ "$key" != "$MATCHED" ] || { echo "nora image cache: unchanged ($key)"; exit 0; }
           mkdir -p "$RUNNER_TEMP/nora-images"
           # shellcheck disable=SC2086 # one ID per word
@@ -1753,7 +1757,9 @@ jobs:
           ids=$(docker image ls --no-trunc --format '{{.Repository}} {{.ID}}' \
             | awk '$1 ~ /^packages\.maestra\.io\// {print $2}' | sort -u)
           [ -n "$ids" ] || { echo "nora image cache: no packages.maestra.io images"; exit 0; }
-          key="nora-images-e2e-image-$(sha256sum <<<"$ids" | cut -c1-16)"
+          # The cache bucket drops an entry 10 days after it was written, used or not: the 5-day
+          # counter gives a restored entry a new key, so it is saved again from this runner.
+          key="nora-images-e2e-image-$(sha256sum <<<"$ids" | cut -c1-16)-$(( $(date +%s) / 432000 ))"
           [ "$key" != "$MATCHED" ] || { echo "nora image cache: unchanged ($key)"; exit 0; }
           mkdir -p "$RUNNER_TEMP/nora-images"
           # shellcheck disable=SC2086 # one ID per word
@@ -1823,18 +1829,25 @@ jobs:
       # base (1 GB) on each release, cached steps or not. From nora on us-iota that filled the
       # node's NIC on a merge wave (HostNetworkInterfaceSaturated, 2026-11-30): the base is kept
       # as an OCI layout in the cache next to the runners and handed to the build as the FROM.
+      # The cache bucket drops an entry 10 days after it was written, used or not. The saved key
+      # ends in a 5-day counter: the newest entry is restored by prefix, and one under an older
+      # counter is saved again from this runner, so a layout in use never goes back to nora.
       - name: playwright base cache (restore)
+        id: base-cache
         if: ${{ steps.existing.outputs.skip != 'true' }}
         continue-on-error: true
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/playwright-oci
-          key: playwright-oci-${{ runner.os }}-${{ runner.arch }}-${{ steps.dockerfile.outputs.digest }}
+          key: playwright-oci-${{ runner.os }}-${{ runner.arch }}-${{ steps.dockerfile.outputs.digest }}-${{ github.run_id }}
+          restore-keys: playwright-oci-${{ runner.os }}-${{ runner.arch }}-${{ steps.dockerfile.outputs.digest }}
       - name: playwright base as an OCI layout
         id: base
         if: ${{ steps.existing.outputs.skip != 'true' }}
         env:
           BASE: ${{ steps.dockerfile.outputs.base }}
+          KEY: playwright-oci-${{ runner.os }}-${{ runner.arch }}-${{ steps.dockerfile.outputs.digest }}-
+          MATCHED: ${{ steps.base-cache.outputs.cache-matched-key }}
         run: |
           # >>> playwright-oci (scripts/test-e2e.sh runs this block)
           dir="$RUNNER_TEMP/playwright-oci"
@@ -1853,18 +1866,20 @@ jobs:
                      -f - "$RUNNER_TEMP/playwright-oci-ctx" <<<"FROM $BASE" && m=$(layout); }; then
               echo "::warning::playwright base: no OCI layout, the build pulls $BASE from nora"; exit 0
             fi
-            echo "fetched=true" >> "$GITHUB_OUTPUT"
+            MATCHED=
           fi
+          key="$KEY$(( $(date +%s) / 432000 ))"
+          [ "$key" = "$MATCHED" ] || echo "key=$key" >> "$GITHUB_OUTPUT"
           echo "ctx=$BASE=oci-layout://$dir@$m" >> "$GITHUB_OUTPUT"
           echo "playwright base: OCI layout $(du -sh "$dir" | cut -f1), $m"
           # <<< playwright-oci
       - name: playwright base cache (save)
-        if: ${{ steps.base.outputs.fetched == 'true' }}
+        if: ${{ steps.base.outputs.key != '' && steps.base.outputs.ctx != '' }}
         continue-on-error: true
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/playwright-oci
-          key: playwright-oci-${{ runner.os }}-${{ runner.arch }}-${{ steps.dockerfile.outputs.digest }}
+          key: ${{ steps.base.outputs.key }}
       - name: build and push ${{ needs.version.outputs.image }}-e2e:${{ needs.version.outputs.release }}
         id: push
         if: ${{ steps.existing.outputs.skip != 'true' }}

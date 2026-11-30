@@ -334,22 +334,35 @@ D
 chmod 755 "$oci/bin/docker"
 oci_run() { # oci_run [FAKE_FAIL=1]: the block's step output; the calls land in $oci/calls
   : > "$oci/out"; : > "$oci/calls"
-  env "$@" PATH="$oci/bin:$PATH" RUNNER_TEMP="$oci/tmp" BASE=nora/pw:v1@sha256:abc GITHUB_OUTPUT="$oci/out" \
+  env KEY=pw- MATCHED= "$@" PATH="$oci/bin:$PATH" RUNNER_TEMP="$oci/tmp" BASE=nora/pw:v1@sha256:abc GITHUB_OUTPUT="$oci/out" \
     FAKE_CALLS="$oci/calls" bash -c "set -eo pipefail; $oci_prog" > "$oci/log" 2>&1 \
     || { cat "$oci/log"; echo "FAIL playwright-oci exited non-zero"; exit 1; }
 }
 want_ctx="ctx=nora/pw:v1@sha256:abc=oci-layout://$oci/tmp/playwright-oci@sha256:m1"
-oci_run; eq "$(cat "$oci/out")" "$(printf 'fetched=true\n%s' "$want_ctx")" "playwright-oci: a miss builds the layout and saves it"
+want_key="pw-$(($(date +%s) / 432000))" # the 5-day counter: an entry under an older one is saved again
+oci_run; eq "$(cat "$oci/out")" "$(printf 'key=%s\n%s' "$want_key" "$want_ctx")" "playwright-oci: a miss builds the layout and saves it"
 has "$(cat "$oci/calls")" "type=oci,dest=$oci/tmp/playwright-oci,tar=false" "playwright-oci: the layout is a directory"
-oci_run; eq "$(cat "$oci/out")" "$want_ctx" "playwright-oci: a restored layout is used as is"
+oci_run MATCHED="$want_key"; eq "$(cat "$oci/out")" "$want_ctx" "playwright-oci: a restored layout is used as is"
 eq "$(cat "$oci/calls")" "" "playwright-oci: a restored layout pulls nothing"
+oci_run MATCHED=pw-1; eq "$(cat "$oci/out")" "$(printf 'key=%s\n%s' "$want_key" "$want_ctx")" "playwright-oci: a layout under an older counter is saved again"
+eq "$(cat "$oci/calls")" "" "playwright-oci: saving again pulls nothing"
 rm -f "$oci/tmp/playwright-oci/blobs/sha256/l1"
-oci_run; eq "$(cat "$oci/out")" "$(printf 'fetched=true\n%s' "$want_ctx")" "playwright-oci: a layout without a layer is rebuilt"
+oci_run MATCHED="$want_key"; eq "$(cat "$oci/out")" "$(printf 'key=%s\n%s' "$want_key" "$want_ctx")" "playwright-oci: a layout without a layer is rebuilt and saved"
 rm -rf "$oci/tmp"
 oci_run FAKE_FAIL=1; eq "$(cat "$oci/out")" "" "playwright-oci: no layout, no build context"
 has "$(cat "$oci/log")" "::warning::playwright base: no OCI layout" "playwright-oci: a failed export is a warning, the build pulls from nora"
 has "$(jobtext e2e-image)" '          build-contexts: ${{ steps.base.outputs.ctx }}' "e2e-image builds on the layout"
 echo "e2e-image base layout: ok"
+
+# Every nora image cache key ends in the 5-day counter (the bucket drops entries by age), and the line runs.
+wfdir="$here/../.github/workflows"
+keys=$(grep -h 'key="nora-images-' "$wfdir"/*.yml | sed 's/^ *//')
+eq "$(grep -c . <<<"$keys")" "$(grep -cF -- '-$(( $(date +%s) / 432000 ))"' <<<"$keys")" "nora image cache keys carry the counter"
+while IFS= read -r line; do
+  key=$(ids=sha256:a bash -c "set -eu; $line; echo \"\$key\"") || { echo "FAIL the key line does not run: $line"; exit 1; }
+  [[ "$key" =~ ^nora-images-[a-z0-9-]+-[0-9a-f]{16}-[0-9]+$ ]] || { echo "FAIL nora image cache key $key"; exit 1; }
+done <<<"$keys"
+echo "nora image cache keys: ok"
 
 summary_prog=$(block e2e-summary)
 # summary <junit fixture name|-> <outcome> <required> [log]; prints the summary
