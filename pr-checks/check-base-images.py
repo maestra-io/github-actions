@@ -12,7 +12,8 @@ build or on the node. This check stops it before the merge, on pull requests onl
 (issues-maestra#1649).
 
 Every `FROM`, `COPY/ADD --from=` and `RUN --mount=...,from=` image of every Dockerfile
-in the PR head (Dockerfile*, *.Dockerfile, *.dockerfile, Containerfile*) is read, global
+in the PR head (Dockerfile*, *.Dockerfile, *.dockerfile, Containerfile*, and any other
+file whose first instruction is FROM: `Docker-k8-production`, `dockerfile`) is read, global
 and stage ARG defaults substituted. A reference the base revision does not have is new;
 only new references are judged, so a PR that leaves its images alone never turns red.
 For each new packages.maestra.io/<prefix>/... reference nora is asked for its digest
@@ -77,6 +78,14 @@ PREFIX = {"docker.io": "docker-hub", "index.docker.io": "docker-hub", "registry-
           "public.ecr.aws": "ecr-public", "cgr.dev": "cgr", "reg.kyverno.io": "kyverno", "xpkg.upbound.io": "upbound",
           "xpkg.crossplane.io": "crossplane"}
 DOCKERFILE = re.compile(r"(^|/)(Dockerfile[^/]*|[^/]+\.[Dd]ockerfile|Containerfile[^/]*)$")
+# Any other file is a Dockerfile when its first instruction (after comments, blank lines and
+# ARGs) is an upper-case `FROM <image> [AS <stage>]` and the next one, if any, is a Dockerfile
+# instruction too: frontend-nexus-legacy `Docker-k8-production` and the lower-case `dockerfile`s
+# of 9 repos were never checked by name (30.11.2026). Python's `from x import y`, SQL and a
+# BigQuery pipe query (`FROM t` then `|> WHERE`) do not match.
+FROM_FIRST = re.compile(r"FROM\s+(?:--\S+\s+)*[A-Za-z0-9$][\w.$/:@{}-]*(?:\s+[Aa][Ss]\s+\S+)?\s*")
+INSTRUCTIONS = {"FROM", "RUN", "CMD", "LABEL", "MAINTAINER", "EXPOSE", "ENV", "ADD", "COPY", "ENTRYPOINT",
+                "VOLUME", "USER", "WORKDIR", "ARG", "ONBUILD", "STOPSIGNAL", "HEALTHCHECK", "SHELL"}
 WORKFLOW = re.compile(r"(^\.github/workflows/[^/]+|(^|/)action)\.ya?ml$")
 COMPOSE = re.compile(r"(^|/)(docker-)?compose[^/]*\.ya?ml$")
 IMAGE_KEY = re.compile(r"^\s*(?:-\s+)?image:\s*[\"']?(?:docker://)?([^\s\"'#]+)")
@@ -200,7 +209,7 @@ def refs_of(path, text):
     digest-pinned nora image (mcf-build's DEPS_BASE). ponytail: a workflow image without a
     digest is read only under `image:`, a bare `packages.maestra.io/...` elsewhere is mostly an
     index URL; compose `.env` files and `${VAR:?err}` are not read (the ref stays with its `$`)."""
-    if DOCKERFILE.search(path):
+    if is_dockerfile(path, text):
         return references(text)
     compose = COMPOSE.search(path)
     if not compose and not WORKFLOW.search(path):
@@ -387,14 +396,36 @@ def git(*args):
     return subprocess.run(["git", *args], check=True, capture_output=True).stdout
 
 
+def is_dockerfile(path, text):
+    """A Dockerfile by its name, or by its first instruction being FROM (any other name)."""
+    if DOCKERFILE.search(path):
+        return True
+    words = [ins for _, ins in logical_lines(text) if ins.split(None, 1)[0] != "ARG"][:2]
+    return bool(words) and bool(FROM_FIRST.fullmatch(words[0])) and \
+        all(w.split(None, 1)[0].upper() in INSTRUCTIONS for w in words[1:])
+
+
 def dockerfiles(rev):
-    """{path: text} of the Dockerfiles, workflows and actions at `rev`; {} for no such revision."""
+    """{path: text} of the Dockerfiles (by name or content), workflows and actions at `rev`;
+    {} for no such revision."""
     try:
         names = git("ls-tree", "-r", "-z", "--name-only", rev).decode().split("\0")
     except subprocess.CalledProcessError:
         return {}
-    return {p: git("show", f"{rev}:{p}").decode(errors="replace")
-            for p in names if DOCKERFILE.search(p) or WORKFLOW.search(p) or COMPOSE.search(p)}
+    out = {p: git("show", f"{rev}:{p}").decode(errors="replace")
+           for p in names if DOCKERFILE.search(p) or WORKFLOW.search(p) or COMPOSE.search(p)}
+    # text files with a FROM line at all (exit 1 = none), then the first-instruction rule
+    grep = subprocess.run(["git", "grep", "-z", "-l", "-I", "-E", r"^[[:space:]]*FROM[[:space:]]", rev, "--"],
+                          capture_output=True)
+    if grep.returncode not in (0, 1):
+        raise RuntimeError(f"git grep {rev}: {grep.stderr.decode(errors='replace')}")
+    for p in grep.stdout.decode().split("\0"):
+        p = p[len(rev) + 1:] if p.startswith(f"{rev}:") else p
+        if p and p not in out:
+            text = git("show", f"{rev}:{p}").decode(errors="replace")
+            if is_dockerfile(p, text):
+                out[p] = text
+    return out
 
 
 def manifests(head, base):
@@ -423,7 +454,7 @@ def main(head, base, out=print):
     # the not-pinned rule reads Dockerfiles and digest-pinned workflow images, as before
     # compose and workflow `image:` keys were read: their tag-only images never relax it
     old_nora = [r for p, refs in old_by_file.items() for r in refs if nora_path(r)
-                and (DOCKERFILE.search(p) or (WORKFLOW.search(p) and "@" in r))]
+                and (is_dockerfile(p, old_files[p]) or (WORKFLOW.search(p) and "@" in r))]
     pins = bool(old_nora) and all("@" in r for r in old_nora)
     asks, failures = {}, 0
     for path, text in sorted(new_files.items()):
@@ -439,7 +470,7 @@ def main(head, base, out=print):
                 failures += 1
                 out(f"::error {at},title=base image not through nora::{ref} is pulled straight from its "
                     f"registry, around nora's 3-day quarantine: use {direct_fix(ref)} (issues-maestra#1649)")
-            elif "@" not in ref and pins and DOCKERFILE.search(path):
+            elif "@" not in ref and pins and is_dockerfile(path, text):
                 failures += 1
                 out(f"::error {at},title=base image not pinned::{ref} has no @sha256 digest, and every "
                     f"other {NORA_HOST} image of this repo has one: pin it as <tag>@sha256:<digest>")
@@ -643,6 +674,21 @@ COPY --from=nginx:1.27 /etc/nginx /etc/nginx
                          "x/action.yml": f"image: docker://{n}mature:7{d}\n"})
     assert rc == 1 and "file=.github/workflows/build.yml,line=2" in log and f"ok       {n}mature:7" in log, log
     assert refs_of("README.md", f"{n}held:2{d}") == []  # neither a Dockerfile nor a workflow
+    # any other name is a Dockerfile by its first instructions (frontend-nexus-legacy
+    # Docker-k8-production, lower-case `dockerfile`s); Python, SQL, a pipe query, a script are not
+    rc, log = run(base, {**base, "Docker-k8-production":
+                         f"# syntax=docker/dockerfile:1\nARG V=1\nFROM {n}held:${{V}}{d} AS b\nRUN true\n"})
+    assert rc == 1 and "file=Docker-k8-production,line=3,title=base image in nora quarantine" in log, log
+    rc, log = run(base, {**base, "svc/dockerfile": f"FROM {n}mature:3\nCOPY . /\n"})
+    assert rc == 1 and "file=svc/dockerfile,line=1,title=base image not pinned" in log, log
+    rc, log = run(base, {**base, "img/build-k8": "FROM nginx:1.27\n"})
+    assert rc == 1 and "file=img/build-k8,line=1,title=base image not through nora" in log, log
+    others = {"x.py": "from packages import y\n", "q.sql": f"SELECT 1\nFROM {n}held:1{d}\n",
+              "p.sql": f"FROM {n}held:1{d}\n|> WHERE x\n", "b.sh": f"#!/bin/sh\ncat <<EOF\nFROM {n}held:1{d}\nEOF\n",
+              "notes.txt": f"FROM {n}held:1{d}\nthen more\n", "t.sql": "FROM `p.d.t` AS x\n"}
+    assert not [p for p, text in others.items() if is_dockerfile(p, text)]
+    seen.clear()
+    assert run(base, {**base, **others})[0] == 0 and not seen, seen
     # compose files at any depth (ai-assistant-rnd PR 107: a held minio digest, plain and as a
     # ${VAR:-default}); only nora images, a direct one is not this check's business
     m = "packages.maestra.io/cgr/chainguard/"
