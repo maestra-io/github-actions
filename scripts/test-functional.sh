@@ -202,3 +202,14 @@ has "$out" ":x: no JUnit report at" "no report"
 out=$(summary - skipped false)
 has "$out" ":x: the tests did not run: an earlier step failed" "run step skipped"
 echo "functional summary: ok"
+
+# npm-keep-key: the tarball store is saved again once per 5-day counter, under the same lockfile hash.
+keep_prog=$(sed -n '/# >>> npm-keep-key/,/# <<< npm-keep-key/p' "$wf" | sed 's/^          //')
+[ -n "$keep_prog" ] || { echo "FAIL npm-keep-key block not found"; exit 1; }
+keep() { local o; o=$(mktemp); MATCHED="$1" GITHUB_OUTPUT="$o" bash -c "set -eo pipefail; $keep_prog"; cat "$o"; rm -f "$o"; }
+kc=$(($(date +%s) / 432000)); kh=$(printf '1%.0s' {1..64})
+eq "$(keep "npm-cacache-install-Linux-X64-$kh")" "key=npm-cacache-install-Linux-X64-$kh-$kc" "a store saved before the counter is saved again"
+eq "$(keep "npm-cacache-install-Linux-X64-$kh-$((kc - 1))")" "key=npm-cacache-install-Linux-X64-$kh-$kc" "a store of an older counter is saved again"
+eq "$(keep "npm-cacache-install-Linux-X64-$kh-$kc")" "" "a store of this counter is left alone"
+eq "$(grep -cF -- '- *npm-keep-' "$wf")" "4" "tests-install keeps its store alive too"
+echo "npm store keep-alive: ok"

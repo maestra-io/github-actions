@@ -978,6 +978,10 @@ jobs:
             -v "$RUNNER_TEMP/test-results:/test-results" -e VSTestLogger=trx -e VSTestResultsDirectory=/test-results \
             --env-file "$RUNNER_TEMP/test.env" "local/${TARGET}:latest"
 
+      # The cache bucket drops an entry 10 days after it was written, used or not: the key ends in
+      # a 5-day counter, so an entry restored by prefix under an older one is saved again.
+      - id: cache-epoch
+        run: echo "c=$(( $(date +%s) / 432000 ))" >> "$GITHUB_OUTPUT"
       # NuGet global-packages folder on the Magic Cache (S3 next to the runner): the
       # host-side restore re-downloaded every package on every job (~35 s in quizzes,
       # api-mimic, 13.10.2026). Keyed on what decides the package graph; a partial key
@@ -988,8 +992,10 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/*.props', '**/packages.lock.json', '**/nuget.config', 'global.json') }}
-          restore-keys: nuget-${{ runner.os }}-
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/*.props', '**/packages.lock.json', '**/nuget.config', 'global.json') }}-${{ steps.cache-epoch.outputs.c }}
+          restore-keys: |
+            nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/*.props', '**/packages.lock.json', '**/nuget.config', 'global.json') }}
+            nuget-${{ runner.os }}-
 
       # ── SDK: dotnet test (GitLab .update-source-and-test), and a test-command
       # on the runner in a .NET repo ───────────────────────────────────────
@@ -2014,13 +2020,19 @@ jobs:
         with:
           dotnet-version: ${{ steps.sdk.outputs.version }}
           global-json-file: ${{ steps.sdk.outputs.file }}
+      # The cache bucket drops an entry 10 days after it was written, used or not: the key ends in
+      # a 5-day counter, so an entry restored by prefix under an older one is saved again.
+      - id: cache-epoch-2
+        run: echo "c=$(( $(date +%s) / 432000 ))" >> "$GITHUB_OUTPUT"
       # Same key as `test`: either job's save serves the other.
       - if: ${{ steps.cpm.outputs.props != '[]' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/*.props', '**/packages.lock.json', '**/nuget.config', 'global.json') }}
-          restore-keys: nuget-${{ runner.os }}-
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/*.props', '**/packages.lock.json', '**/nuget.config', 'global.json') }}-${{ steps.cache-epoch-2.outputs.c }}
+          restore-keys: |
+            nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/*.props', '**/packages.lock.json', '**/nuget.config', 'global.json') }}
+            nuget-${{ runner.os }}-
       - name: restore
         if: ${{ steps.cpm.outputs.props != '[]' }}
         env:

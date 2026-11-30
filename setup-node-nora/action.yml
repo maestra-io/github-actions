@@ -130,10 +130,17 @@ runs:
         if ! d=$(npm config get cache) || [ -z "$d" ]; then echo "::warning::setup-node-nora: npm config get cache failed, npm cache off"; exit 0; fi
         if [ -z "$LOCKS" ]; then echo "::warning::setup-node-nora: cache-dependency-path '$DEP_PATH' matched no file, npm cache off"; exit 0; fi
         { echo "dir=$d"; echo "hash=$LOCKS"; } >> "$GITHUB_OUTPUT"
+    # The cache bucket drops an entry 10 days after it was written, used or not: the key ends in
+    # a 5-day counter, so an entry restored by prefix under an older one is saved again.
+    - id: cache-epoch
+      shell: bash
+      run: echo "c=$(( $(date +%s) / 432000 ))" >> "$GITHUB_OUTPUT"
     - name: npm cache
       id: npm
       if: ${{ inputs.cache == 'npm' && steps.npm-dir.outputs.hash != '' }}
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.npm-dir.outputs.dir }}
-        key: setup-node-nora-${{ runner.os }}-${{ runner.arch }}-npm-${{ steps.npm-dir.outputs.hash }}
+        key: setup-node-nora-${{ runner.os }}-${{ runner.arch }}-npm-${{ steps.npm-dir.outputs.hash }}-${{ steps.cache-epoch.outputs.c }}
+        restore-keys: |
+          setup-node-nora-${{ runner.os }}-${{ runner.arch }}-npm-${{ steps.npm-dir.outputs.hash }}
