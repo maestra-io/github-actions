@@ -198,7 +198,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/scan-bin
-          key: scan-bin-trivy-${{ env.TRIVY_VERSION }}-${{ env.TRIVY_SHA256 }}
+          key: scan-bin-trivy-${{ env.TRIVY_VERSION }}-${{ env.TRIVY_SHA256 }}-${{ github.run_id }}
+          restore-keys: scan-bin-trivy-${{ env.TRIVY_VERSION }}-${{ env.TRIVY_SHA256 }}
       - name: Install trivy
         id: install
         run: |
@@ -215,11 +216,20 @@ jobs:
           rm -rf .github-actions
           echo "version=$TRIVY_VERSION" >> "$GITHUB_OUTPUT"
           echo "started=$(date -u +%FT%TZ)" >> "$GITHUB_OUTPUT"
-      - if: ${{ steps.install.outputs.fetched == 'true' }}
+      # The cache bucket drops an entry 10 days after it was written, used or not: the saved key
+      # ends in a 5-day counter, so a binary restored under an older one is saved again from here.
+      - id: bin-key
+        env:
+          KEY: scan-bin-trivy-${{ env.TRIVY_VERSION }}-${{ env.TRIVY_SHA256 }}-
+          MATCHED: ${{ steps.bin-cache.outputs.cache-matched-key }}
+        run: |
+          key="$KEY$(( $(date +%s) / 432000 ))"
+          [ "$key" = "$MATCHED" ] || echo "key=$key" >> "$GITHUB_OUTPUT"
+      - if: ${{ steps.bin-key.outputs.key != '' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/scan-bin
-          key: ${{ steps.bin-cache.outputs.cache-primary-key }}
+          key: ${{ steps.bin-key.outputs.key }}
       # The DB is keyed by the digest nora serves for the tag right now, so a restored DB is the
       # one this scan would download (trivy then skips the download until the DB's NextUpdate);
       # a new upstream build is a new key. No digest: no cache, trivy downloads as before.
@@ -320,7 +330,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/scan-bin
-          key: scan-bin-opengrep-${{ env.OPENGREP_VERSION }}-${{ env.OPENGREP_SHA256 }}
+          key: scan-bin-opengrep-${{ env.OPENGREP_VERSION }}-${{ env.OPENGREP_SHA256 }}-${{ github.run_id }}
+          restore-keys: scan-bin-opengrep-${{ env.OPENGREP_VERSION }}-${{ env.OPENGREP_SHA256 }}
       - name: Install opengrep, select the security rules
         id: install
         run: |
@@ -346,11 +357,20 @@ jobs:
           # One rule file per directory (load time), a unique id for every rule (opengrep
           # runs one rule per id): security-scan/rules-bundle.py.
           python3 "$RUNNER_TEMP/rules-bundle.py" . "$RUNNER_TEMP/semgrep-rules-bundle"
-      - if: ${{ steps.install.outputs.fetched == 'true' }}
+      # The cache bucket drops an entry 10 days after it was written, used or not: the saved key
+      # ends in a 5-day counter, so a binary restored under an older one is saved again from here.
+      - id: bin-key
+        env:
+          KEY: scan-bin-opengrep-${{ env.OPENGREP_VERSION }}-${{ env.OPENGREP_SHA256 }}-
+          MATCHED: ${{ steps.bin-cache.outputs.cache-matched-key }}
+        run: |
+          key="$KEY$(( $(date +%s) / 432000 ))"
+          [ "$key" = "$MATCHED" ] || echo "key=$key" >> "$GITHUB_OUTPUT"
+      - if: ${{ steps.bin-key.outputs.key != '' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/scan-bin
-          key: ${{ steps.bin-cache.outputs.cache-primary-key }}
+          key: ${{ steps.bin-key.outputs.key }}
       - name: opengrep scan (ERROR) of the PR's changes, base matches dropped (PR mode)
         if: ${{ github.event_name == 'pull_request' }}
         run: OPENGREP="$RUNNER_TEMP/opengrep" OPENGREP_RULES="$RUNNER_TEMP/semgrep-rules-bundle" bash "$RUNNER_TEMP/pr-scan.sh" opengrep
