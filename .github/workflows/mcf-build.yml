@@ -545,10 +545,11 @@ jobs:
             echo "::error::lockfile has resolved URLs outside $nora: run scripts/npm-lockfile-to-nora.sh from maestra-io/github-actions and commit the lockfile"
             exit 1
           fi
-          # The node_modules cache below is keyed on package-lock.json alone and a hit skips
-          # `npm ci`: a package.json changed without its lockfile (a Renovate PR whose lockfile
-          # update failed) would restore the old node_modules and go green on dependencies it
-          # never installs, until the next lockfile change breaks `npm ci` for everyone.
+          # A node_modules cache hit skips `npm ci`. Keyed on package-lock.json alone, a package.json
+          # changed without its lockfile (a Renovate PR whose lockfile update failed) restored the old
+          # node_modules and went green on dependencies it never installs (frontend-nexus-legacy
+          # PRs 62/63, 30.11.2026). The key now holds package.json (and tests/package.json) too, so
+          # any manifest change runs `npm ci`; this check names the drifted specs before it does.
           # >>> lockfile-sync
           # Prints one line per dependency whose spec in a package.json (the root and every npm workspace
           # in the lockfile) differs from the spec package-lock.json recorded for it: what `npm ci`
@@ -583,7 +584,7 @@ jobs:
           path: &root-node-modules |
             node_modules
             tests/node_modules
-          key: mcf-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ inputs.node-version }}-${{ hashFiles('package-lock.json') }}
+          key: mcf-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ inputs.node-version }}-${{ hashFiles('package.json', 'package-lock.json', 'tests/package.json') }}
       # Node for codegen too: on a hit as well.
       - uses: maestra-io/github-actions/setup-node-nora@9b8a76b44a7333893fb2f995ab1afdcfb179ba59 # v1.106.5
         with:
@@ -701,7 +702,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: tests/node_modules
-          key: mcf-tests-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ inputs.node-version }}-${{ hashFiles('tests/package-lock.json') }}
+          key: mcf-tests-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ inputs.node-version }}-${{ hashFiles('tests/package.json', 'tests/package-lock.json') }}
           lookup-only: true
       - if: ${{ steps.cache.outputs.cache-hit != 'true' }}
         uses: maestra-io/github-actions/setup-node-nora@9b8a76b44a7333893fb2f995ab1afdcfb179ba59 # v1.106.5
@@ -736,7 +737,7 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: *root-node-modules
-          key: mcf-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ inputs.node-version }}-${{ hashFiles('package-lock.json') }}
+          key: mcf-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ inputs.node-version }}-${{ hashFiles('package.json', 'package-lock.json', 'tests/package.json') }}
           fail-on-cache-miss: true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -826,7 +827,7 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: *root-node-modules
-          key: mcf-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ inputs.node-version }}-${{ hashFiles('package-lock.json') }}
+          key: mcf-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ inputs.node-version }}-${{ hashFiles('package.json', 'package-lock.json', 'tests/package.json') }}
           fail-on-cache-miss: true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -923,13 +924,13 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: *root-node-modules
-          key: mcf-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ inputs.node-version }}-${{ hashFiles('package-lock.json') }}
+          key: mcf-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ inputs.node-version }}-${{ hashFiles('package.json', 'package-lock.json', 'tests/package.json') }}
           fail-on-cache-miss: true
       - if: ${{ needs.version.outputs.tests-layout == 'lockfile' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: tests/node_modules
-          key: mcf-tests-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ inputs.node-version }}-${{ hashFiles('tests/package-lock.json') }}
+          key: mcf-tests-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ inputs.node-version }}-${{ hashFiles('tests/package.json', 'tests/package-lock.json') }}
           fail-on-cache-miss: true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -989,7 +990,7 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: *root-node-modules
-          key: mcf-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ inputs.node-version }}-${{ hashFiles('package-lock.json') }}
+          key: mcf-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ inputs.node-version }}-${{ hashFiles('package.json', 'package-lock.json', 'tests/package.json') }}
           fail-on-cache-miss: true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1291,7 +1292,7 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: *root-node-modules
-          key: mcf-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ inputs.node-version }}-${{ hashFiles('package-lock.json') }}
+          key: mcf-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ inputs.node-version }}-${{ hashFiles('package.json', 'package-lock.json', 'tests/package.json') }}
           fail-on-cache-miss: true
       # DEPS_PRUNE and what only it needs leave node_modules (issues-maestra#1744: they were
       # most of the image's HIGH findings). The type check the schema check runs must still
@@ -1644,13 +1645,13 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: *root-node-modules
-          key: mcf-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ inputs.node-version }}-${{ hashFiles('package-lock.json') }}
+          key: mcf-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ inputs.node-version }}-${{ hashFiles('package.json', 'package-lock.json', 'tests/package.json') }}
           fail-on-cache-miss: true
       - if: ${{ needs.version.outputs.tests-layout == 'lockfile' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: tests/node_modules
-          key: mcf-tests-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ inputs.node-version }}-${{ hashFiles('tests/package-lock.json') }}
+          key: mcf-tests-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ inputs.node-version }}-${{ hashFiles('tests/package.json', 'tests/package-lock.json') }}
           fail-on-cache-miss: true
       # Two layers, as in deps-image: node_modules stay in the gha cache while the lockfile does.
       - name: Dockerfile
@@ -2027,13 +2028,13 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: *root-node-modules
-          key: mcf-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ inputs.node-version }}-${{ hashFiles('package-lock.json') }}
+          key: mcf-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ inputs.node-version }}-${{ hashFiles('package.json', 'package-lock.json', 'tests/package.json') }}
           fail-on-cache-miss: true
       - if: ${{ needs.version.outputs.tests-layout == 'lockfile' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: tests/node_modules
-          key: mcf-tests-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ inputs.node-version }}-${{ hashFiles('tests/package-lock.json') }}
+          key: mcf-tests-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ inputs.node-version }}-${{ hashFiles('tests/package.json', 'tests/package-lock.json') }}
           fail-on-cache-miss: true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -2365,13 +2366,13 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: *root-node-modules
-          key: mcf-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ inputs.node-version }}-${{ hashFiles('package-lock.json') }}
+          key: mcf-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ inputs.node-version }}-${{ hashFiles('package.json', 'package-lock.json', 'tests/package.json') }}
           fail-on-cache-miss: true
       - if: ${{ needs.version.outputs.tests-layout == 'lockfile' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: tests/node_modules
-          key: mcf-tests-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ inputs.node-version }}-${{ hashFiles('tests/package-lock.json') }}
+          key: mcf-tests-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ inputs.node-version }}-${{ hashFiles('tests/package.json', 'tests/package-lock.json') }}
           fail-on-cache-miss: true
       - id: playwright
         working-directory: tests
