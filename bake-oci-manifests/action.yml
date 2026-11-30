@@ -428,12 +428,14 @@ runs:
     # sha256 together. v2.5.2 is what every release signs with (v1.71.4 of this action); cosign 3
     # defaults to the new bundle format, and the step below looks for the `.sig` tag.
     # Same path and key as nora-asset's own cache step: the binary comes from next to the runners.
-    - name: cosign cache
+    - name: cosign cache (restore)
+      id: cosign-cache
       continue-on-error: true
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/nora-asset/${{ runner.arch == 'ARM64' && '2cbcea1873ad76274c3f241ef175d204654e3aac3e73e6ec4504e5227015cb0a' || 'bcfeae05557a9f313ee4392d2f335d0ff69ebbfd232019e3736fb04999fe1734' }}
-        key: nora-asset-${{ runner.arch == 'ARM64' && '2cbcea1873ad76274c3f241ef175d204654e3aac3e73e6ec4504e5227015cb0a' || 'bcfeae05557a9f313ee4392d2f335d0ff69ebbfd232019e3736fb04999fe1734' }}
+        key: nora-asset-${{ runner.arch == 'ARM64' && '2cbcea1873ad76274c3f241ef175d204654e3aac3e73e6ec4504e5227015cb0a' || 'bcfeae05557a9f313ee4392d2f335d0ff69ebbfd232019e3736fb04999fe1734' }}-${{ github.run_id }}
+        restore-keys: nora-asset-${{ runner.arch == 'ARM64' && '2cbcea1873ad76274c3f241ef175d204654e3aac3e73e6ec4504e5227015cb0a' || 'bcfeae05557a9f313ee4392d2f335d0ff69ebbfd232019e3736fb04999fe1734' }}
     - name: cosign through nora
       shell: bash
       env:
@@ -441,6 +443,24 @@ runs:
         ASSET_SHA256: ${{ runner.arch == 'ARM64' && '2cbcea1873ad76274c3f241ef175d204654e3aac3e73e6ec4504e5227015cb0a' || 'bcfeae05557a9f313ee4392d2f335d0ff69ebbfd232019e3736fb04999fe1734' }}
         ASSET_BIN: cosign
       run: bash "${GITHUB_ACTION_PATH}/../nora-asset/nora-asset.sh"
+    # The cache bucket drops an entry 10 days after it was written, used or not: the saved key
+    # ends in a 5-day counter, so an entry restored under an older one is saved again from here.
+    - id: cosign-key
+      shell: bash
+      env:
+        KEY: nora-asset-${{ runner.arch == 'ARM64' && '2cbcea1873ad76274c3f241ef175d204654e3aac3e73e6ec4504e5227015cb0a' || 'bcfeae05557a9f313ee4392d2f335d0ff69ebbfd232019e3736fb04999fe1734' }}-
+        MATCHED: ${{ steps.cosign-cache.outputs.cache-matched-key }}
+        PROBE: ${{ runner.temp }}/nora-asset/${{ runner.arch == 'ARM64' && '2cbcea1873ad76274c3f241ef175d204654e3aac3e73e6ec4504e5227015cb0a' || 'bcfeae05557a9f313ee4392d2f335d0ff69ebbfd232019e3736fb04999fe1734' }}
+      run: |
+        key="$KEY$(( $(date +%s) / 432000 ))"
+        [ "$key" = "$MATCHED" ] || [ -z "$(ls -A "$PROBE" 2>/dev/null)" ] || echo "key=$key" >> "$GITHUB_OUTPUT"
+    - name: cosign cache (save)
+      if: ${{ steps.cosign-key.outputs.key != '' }}
+      continue-on-error: true
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/nora-asset/${{ runner.arch == 'ARM64' && '2cbcea1873ad76274c3f241ef175d204654e3aac3e73e6ec4504e5227015cb0a' || 'bcfeae05557a9f313ee4392d2f335d0ff69ebbfd232019e3736fb04999fe1734' }}
+        key: ${{ steps.cosign-key.outputs.key }}
 
     - name: cosign keyless sign manifests
       shell: bash

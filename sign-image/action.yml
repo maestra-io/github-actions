@@ -49,12 +49,14 @@ runs:
     - id: cosign-pin
       shell: bash
       run: sed -n 's/^COSIGN_VERSION=/version=/p' "$GITHUB_ACTION_PATH/sign-image.sh" >> "$GITHUB_OUTPUT"
-    - name: cosign cache
+    - name: cosign cache (restore)
+      id: cosign-cache
       continue-on-error: true
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/sign-image-bin
-        key: sign-image-cosign-${{ runner.os }}-${{ runner.arch }}-${{ steps.cosign-pin.outputs.version }}
+        key: sign-image-cosign-${{ runner.os }}-${{ runner.arch }}-${{ steps.cosign-pin.outputs.version }}-${{ github.run_id }}
+        restore-keys: sign-image-cosign-${{ runner.os }}-${{ runner.arch }}-${{ steps.cosign-pin.outputs.version }}
     - name: cosign sign + attest
       id: sign
       shell: bash
@@ -71,3 +73,21 @@ runs:
         OCI_ARCHIVE_REF="$IMAGE@$DIGEST"
         export SIGN_REFS OCI_ARCHIVE_REF
         bash "$GITHUB_ACTION_PATH/sign-image.sh"
+    # The cache bucket drops an entry 10 days after it was written, used or not: the saved key
+    # ends in a 5-day counter, so an entry restored under an older one is saved again from here.
+    - id: cosign-key
+      shell: bash
+      env:
+        KEY: sign-image-cosign-${{ runner.os }}-${{ runner.arch }}-${{ steps.cosign-pin.outputs.version }}-
+        MATCHED: ${{ steps.cosign-cache.outputs.cache-matched-key }}
+        PROBE: ${{ runner.temp }}/sign-image-bin
+      run: |
+        key="$KEY$(( $(date +%s) / 432000 ))"
+        [ "$key" = "$MATCHED" ] || [ -z "$(ls -A "$PROBE" 2>/dev/null)" ] || echo "key=$key" >> "$GITHUB_OUTPUT"
+    - name: cosign cache (save)
+      if: ${{ steps.cosign-key.outputs.key != '' }}
+      continue-on-error: true
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/sign-image-bin
+        key: ${{ steps.cosign-key.outputs.key }}
