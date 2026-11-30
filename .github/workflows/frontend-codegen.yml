@@ -52,7 +52,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: maestra-io/github-actions/setup-node-nora@f94fb6af4c103d49c6b6061267fc1f9fbd484d98 # v1.122.3
+      - uses: maestra-io/github-actions/setup-node-nora@df604c89ca5bf64808e602c7b027034a307268b7 # v1.122.5
         with:
           node-version: ${{ inputs.node-version }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

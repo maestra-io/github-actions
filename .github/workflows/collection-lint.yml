@@ -73,11 +73,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: maestra-io/github-actions/setup-python-nora@f94fb6af4c103d49c6b6061267fc1f9fbd484d98 # v1.122.3
+      - uses: maestra-io/github-actions/setup-python-nora@df604c89ca5bf64808e602c7b027034a307268b7 # v1.122.5
         with:
           python-version: "3.14"
 
-      - uses: maestra-io/github-actions/setup-uv-nora@f94fb6af4c103d49c6b6061267fc1f9fbd484d98 # v1.122.3
+      - uses: maestra-io/github-actions/setup-uv-nora@df604c89ca5bf64808e602c7b027034a307268b7 # v1.122.5
         with:
           version: "0.13.6"
           enable-cache: false

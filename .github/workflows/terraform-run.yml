@@ -1065,7 +1065,7 @@ jobs:
 
       # --- Terraform ---------------------------------------------------------
       - name: Setup Terraform
-        uses: maestra-io/github-actions/setup-terraform-nora@f94fb6af4c103d49c6b6061267fc1f9fbd484d98 # v1.122.3
+        uses: maestra-io/github-actions/setup-terraform-nora@df604c89ca5bf64808e602c7b027034a307268b7 # v1.122.5
         with:
           terraform_version: ${{ inputs.terraform_version }}
           terraform_wrapper: false
