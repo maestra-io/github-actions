@@ -61,6 +61,28 @@ fails "a=t" "" "base empty dockerfile" "base=:t"
 fails "a=t" "" "base three fields" "base=D:t:c"
 echo "dotnet-service-build targets/bakes/base-image: OK"
 
+# ── publish: only the default branch publishes, and everything that publishes follows it ──
+# A workflow_dispatch runs the code of the ref it was started on; a branch must not reach
+# the image push, the cosign signature, the git tag or the Kargo bake (mcp-gateway audit,
+# github-workflows/release.yml/workflow_dispatch-any-ref-release).
+push_lines=$(grep -E '^ +PUSH: ' "$wf")
+[ "$(grep -cE '^ +PUSH: ' "$wf")" -eq 1 ] || { echo "FAIL publish: expected exactly one PUSH: line"; exit 1; }
+for want in "github.event_name != 'pull_request'" "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)"; do
+  grep -qF "$want" <<<"$push_lines" || { printf 'FAIL publish: PUSH lacks %s\n' "$want"; exit 1; }
+done
+stray=$(grep -n 'inputs\.push' "$wf" | grep -vE '^[0-9]+: +(PUSH|PUSH_REQUESTED): ' || true)
+[ -z "$stray" ] || { printf 'FAIL publish: inputs.push read outside the version step:\n%s\n' "$stray"; exit 1; }
+publish="needs.version.outputs.publish == 'true'"
+for job in release bake bakes; do
+  awk -v j="  $job:" '$0==j{f=1;next} f&&/^  [a-z-]+:$/{exit} f' "$wf" | grep -m1 -E '^    if:' | grep -qF "$publish" \
+    || { echo "FAIL publish: job $job does not require $publish"; exit 1; }
+done
+# images: every step that logs in to push, pushes or signs (one awk record per step).
+bad=$(awk '$0=="  images:"{f=1;next} f&&/^  [a-z-]+:$/{exit} f' "$wf" \
+  | awk -v RS='\n      - ' -v p="$publish" '/push-to-aws-ecr-repository@|sign-image@|\n +push: true/ && index($0, p)==0 {print "step: " substr($0,1,60)}')
+[ -z "$bad" ] || { printf 'FAIL publish: images steps not gated on publish:\n%s\n' "$bad"; exit 1; }
+echo "dotnet-service-build publish only from the default branch: OK"
+
 # ── sdk-version: a global.json setup-dotnet rejects gets <major>.<minor>.x ──────
 sdk=$(awk 'index($0,"# >>> sdk-version"){n++} n==1{print} n==1&&index($0,"# <<< sdk-version"){exit}' "$wf" | sed 's/^          //')
 [ -n "$sdk" ] || { echo "sdk-version block not found in $wf"; exit 1; }
