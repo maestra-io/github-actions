@@ -44,6 +44,17 @@ runs:
     # is made in the background (sign-image.sh). Inputs reach the shell through env,
     # never ${{ }} in the script body. syft runs from its OCI image (anchore/sbom-action's
     # installer died with "You must be root" on ubuntu-latest, kube-web-view run 33622342378).
+    # cosign (143 MB) comes from the cache next to the runners, not from nora on us-iota for
+    # every job: fetch-pinned.sh takes the cached file only with the pinned sha256.
+    - id: cosign-pin
+      shell: bash
+      run: sed -n 's/^COSIGN_VERSION=/version=/p' "$GITHUB_ACTION_PATH/sign-image.sh" >> "$GITHUB_OUTPUT"
+    - name: cosign cache
+      continue-on-error: true
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/sign-image-bin
+        key: sign-image-cosign-${{ runner.os }}-${{ runner.arch }}-${{ steps.cosign-pin.outputs.version }}
     - name: cosign sign + attest
       id: sign
       shell: bash
