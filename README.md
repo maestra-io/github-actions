@@ -661,6 +661,31 @@ default from Docker Hub. One script, `nora-tool/nora-tool.sh`,
 does all of them. Tests: `scripts/test-nora-tool.sh` (selftest) and the real installs of
 `.github/workflows/nora-tool-selftest.yml`.
 
+## Base images from the runner cache (`nora-base-layout`)
+
+BuildKit reads every layer of a base image from nora when the build also writes an OCI tar, or when
+the builder's store is empty. `nora-base-layout` keeps the images a Dockerfile takes from nora by
+digest as OCI layouts in the cache next to the runners and returns them as build contexts. The
+Dockerfile does not change, and the pinned digest is checked when the layout is first exported.
+
+```yaml
+- uses: docker/setup-buildx-action@<sha> # vX.Y.Z
+- id: bases
+  uses: maestra-io/github-actions/nora-base-layout@<sha> # vX.Y.Z
+  with:
+    dockerfile: Dockerfile
+    name: image # one per job that calls it
+- uses: docker/build-push-action@<sha> # vX.Y.Z
+  with:
+    build-contexts: ${{ steps.bases.outputs.contexts }}
+```
+
+It covers `FROM`, `COPY --from=` and `RUN --mount=...,from=` references of the form
+`packages.maestra.io/...@sha256:...`, for the runner's own platform. An image that cannot be
+exported is a warning and the build pulls it as before. The cache bucket deletes an entry 10 days
+after it was written, so the saved key ends in a 5-day counter and an entry in use is saved again
+from the runner.
+
 ## Release assets through nora (`nora-asset`)
 
 A pinned binary or archive from GitHub Releases (or releases.hashicorp.com) without the vendor's

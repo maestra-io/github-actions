@@ -1,0 +1,56 @@
+name: "nora base images as cached OCI layouts"
+description: >-
+  The images a Dockerfile takes from nora by digest (`packages.maestra.io/...@sha256:...` in FROM,
+  COPY --from, RUN --mount from=) as OCI layouts kept in the cache next to the runners, for
+  `build-contexts` of docker/build-push-action or `--build-context` of `docker buildx build`.
+  BuildKit then reads the base layers from the runner's disk and not from nora on every build
+  that needs them (a build that also writes an OCI tar, a builder with an empty store). The
+  Dockerfile does not change. Run it after docker/setup-buildx-action and the nora docker login;
+  an image that cannot be exported gets no context and the build pulls it as before.
+
+inputs:
+  dockerfile:
+    description: "Path of the Dockerfile."
+    required: true
+  name:
+    description: "Cache name, one per job that calls this action in a workflow (letters, digits, dashes)."
+    required: true
+
+outputs:
+  contexts:
+    description: "One `<image>=oci-layout://<dir>@<digest>` per line; empty when the Dockerfile names no nora image by digest."
+    value: ${{ steps.layouts.outputs.contexts }}
+
+runs:
+  using: composite
+  steps:
+    - id: refs
+      shell: bash
+      env:
+        DOCKERFILE: ${{ inputs.dockerfile }}
+      run: bash "${GITHUB_ACTION_PATH}/nora-base-layout.sh" refs
+    # Restored by prefix: the saved key ends in a 5-day counter (nora-base-layout.sh).
+    - id: cache
+      if: ${{ steps.refs.outputs.count != '0' }}
+      continue-on-error: true
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/nora-base-layout/${{ inputs.name }}
+        key: nora-base-layout-${{ inputs.name }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.refs.outputs.hash }}-${{ github.run_id }}
+        restore-keys: nora-base-layout-${{ inputs.name }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.refs.outputs.hash }}-
+    - id: layouts
+      if: ${{ steps.refs.outputs.count != '0' }}
+      shell: bash
+      env:
+        DOCKERFILE: ${{ inputs.dockerfile }}
+        ROOT: ${{ runner.temp }}/nora-base-layout/${{ inputs.name }}
+        KEY: nora-base-layout-${{ inputs.name }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.refs.outputs.hash }}-
+        MATCHED: ${{ steps.cache.outputs.cache-matched-key }}
+      run: bash "${GITHUB_ACTION_PATH}/nora-base-layout.sh" layouts
+    - name: save the layouts
+      if: ${{ steps.layouts.outputs.key != '' }}
+      continue-on-error: true
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/nora-base-layout/${{ inputs.name }}
+        key: ${{ steps.layouts.outputs.key }}

@@ -40,6 +40,7 @@ on:
       - "dotnet-nora/**"
       - "nora-tool/**"
       - "nora-asset/**"
+      - "nora-base-layout/**"
       - "setup-*-nora/**"
       - "nora-session/**"
       - "nora-service/**"
@@ -169,6 +170,9 @@ jobs:
 
       - name: nora-asset raw binary, tar and zip member, tampered download refused (stub curl)
         run: bash scripts/test-nora-asset.sh
+
+      - name: nora-base-layout references, layouts as build contexts, re-save by the counter, failed export (stub docker)
+        run: bash scripts/test-nora-base-layout.sh
 
       - name: security-scan trivy DBs through nora (stub curl)
         run: bash scripts/test-security-scan-trivy-nora-env.sh
