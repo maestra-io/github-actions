@@ -1836,7 +1836,7 @@ jobs:
         if: ${{ needs.version.outputs.publish == 'true' }}
         continue-on-error: true
         timeout-minutes: 10
-        uses: maestra-io/github-actions/sign-image@a4ecbf696bc63094df4bbe9378bdf8fd170839e9 # v1.115.5
+        uses: maestra-io/github-actions/sign-image@64b9f3831512e72b895dbbc8c1bf54d25280e2a4 # v1.121.1
         with:
           image: ${{ steps.ecr.outputs.registry }}/${{ matrix.image }}
           digest: ${{ steps.push.outputs.digest || steps.existing.outputs.digest || steps.build.outputs.digest }}
@@ -1890,7 +1890,7 @@ jobs:
       id-token: write # Teleport join + cosign keyless
     steps:
       - uses: runs-on/action@17b59092eb37ebfdbb034460892887c09100eaa3 # v2.5.0
-      - uses: maestra-io/github-actions/bake-oci-manifests@a4ecbf696bc63094df4bbe9378bdf8fd170839e9 # v1.115.5
+      - uses: maestra-io/github-actions/bake-oci-manifests@64b9f3831512e72b895dbbc8c1bf54d25280e2a4 # v1.121.1
         with:
           service: ${{ needs.version.outputs.service }}
           images: ${{ needs.version.outputs.images }}
@@ -1914,7 +1914,7 @@ jobs:
         include: ${{ fromJSON(needs.version.outputs.bake-matrix) }}
     steps:
       - uses: runs-on/action@17b59092eb37ebfdbb034460892887c09100eaa3 # v2.5.0
-      - uses: maestra-io/github-actions/bake-oci-manifests@a4ecbf696bc63094df4bbe9378bdf8fd170839e9 # v1.115.5
+      - uses: maestra-io/github-actions/bake-oci-manifests@64b9f3831512e72b895dbbc8c1bf54d25280e2a4 # v1.121.1
         with:
           service: ${{ matrix.service }}
           images: ${{ matrix.images }}

@@ -95,7 +95,7 @@ jobs:
       - name: helm-unittest through nora
         if: ${{ hashFiles(format('{0}/tests/*.yaml', inputs.chart-path)) != '' }}
         id: untt
-        uses: maestra-io/github-actions/nora-asset@bce883a9462ae1a0ec95b02ac797f223589ef7a5 # v1.115.0
+        uses: maestra-io/github-actions/nora-asset@64b9f3831512e72b895dbbc8c1bf54d25280e2a4 # v1.121.1
         with:
           path: github/helm-unittest/helm-unittest/releases/download/v1.1.0/helm-unittest-linux-amd64-1.1.0.tgz
           sha256: 3a8adc16a6d56cb2176b3668b4c4a3ec55130a8a8a52ae78804fd9b12ddf3418

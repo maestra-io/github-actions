@@ -319,6 +319,38 @@ pkg "$pre/tests/node_modules/@playwright/test" 1.57.0-alpha-2025-10-01
 ctx_fails "$pre" lockfile "has no mcr.microsoft.com/playwright image"
 echo "e2e-image Dockerfile: ok"
 
+# The Playwright base as an OCI layout: a fake buildx writes one, the block hands it to the build.
+oci_prog=$(block playwright-oci)
+oci="$root/oci"; mkdir -p "$oci/bin"
+cat > "$oci/bin/docker" <<'D'
+#!/usr/bin/env bash
+echo "$*" >> "${FAKE_CALLS:?}"
+[ -z "${FAKE_FAIL:-}" ] || exit 1
+dest=$(sed -n 's/.*dest=\([^,]*\),tar=false.*/\1/p' <<<"$*"); mkdir -p "$dest/blobs/sha256"
+echo config > "$dest/blobs/sha256/c1"; echo layer > "$dest/blobs/sha256/l1"
+echo '{"config":{"digest":"sha256:c1"},"layers":[{"digest":"sha256:l1"}]}' > "$dest/blobs/sha256/m1"
+echo '{"manifests":[{"digest":"sha256:m1"}]}' > "$dest/index.json"
+D
+chmod 755 "$oci/bin/docker"
+oci_run() { # oci_run [FAKE_FAIL=1]: the block's step output; the calls land in $oci/calls
+  : > "$oci/out"; : > "$oci/calls"
+  env "$@" PATH="$oci/bin:$PATH" RUNNER_TEMP="$oci/tmp" BASE=nora/pw:v1@sha256:abc GITHUB_OUTPUT="$oci/out" \
+    FAKE_CALLS="$oci/calls" bash -c "set -eo pipefail; $oci_prog" > "$oci/log" 2>&1 \
+    || { cat "$oci/log"; echo "FAIL playwright-oci exited non-zero"; exit 1; }
+}
+want_ctx="ctx=nora/pw:v1@sha256:abc=oci-layout://$oci/tmp/playwright-oci@sha256:m1"
+oci_run; eq "$(cat "$oci/out")" "$(printf 'fetched=true\n%s' "$want_ctx")" "playwright-oci: a miss builds the layout and saves it"
+has "$(cat "$oci/calls")" "type=oci,dest=$oci/tmp/playwright-oci,tar=false" "playwright-oci: the layout is a directory"
+oci_run; eq "$(cat "$oci/out")" "$want_ctx" "playwright-oci: a restored layout is used as is"
+eq "$(cat "$oci/calls")" "" "playwright-oci: a restored layout pulls nothing"
+rm -f "$oci/tmp/playwright-oci/blobs/sha256/l1"
+oci_run; eq "$(cat "$oci/out")" "$(printf 'fetched=true\n%s' "$want_ctx")" "playwright-oci: a layout without a layer is rebuilt"
+rm -rf "$oci/tmp"
+oci_run FAKE_FAIL=1; eq "$(cat "$oci/out")" "" "playwright-oci: no layout, no build context"
+has "$(cat "$oci/log")" "::warning::playwright base: no OCI layout" "playwright-oci: a failed export is a warning, the build pulls from nora"
+has "$(jobtext e2e-image)" '          build-contexts: ${{ steps.base.outputs.ctx }}' "e2e-image builds on the layout"
+echo "e2e-image base layout: ok"
+
 summary_prog=$(block e2e-summary)
 # summary <junit fixture name|-> <outcome> <required> [log]; prints the summary
 summary() {

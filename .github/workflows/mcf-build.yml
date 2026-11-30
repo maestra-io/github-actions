@@ -1219,7 +1219,7 @@ jobs:
       - name: sign ${{ needs.version.outputs.image }}:${{ needs.version.outputs.release }}
         continue-on-error: true
         timeout-minutes: 10
-        uses: maestra-io/github-actions/sign-image@a4ecbf696bc63094df4bbe9378bdf8fd170839e9 # v1.115.5
+        uses: maestra-io/github-actions/sign-image@64b9f3831512e72b895dbbc8c1bf54d25280e2a4 # v1.121.1
         with:
           image: ${{ steps.ecr.outputs.registry }}/${{ needs.version.outputs.image }}
           digest: ${{ steps.push.outputs.digest || steps.existing.outputs.digest }}
@@ -1565,7 +1565,7 @@ jobs:
       - name: sign ${{ needs.version.outputs.image }}-with-deps:${{ needs.version.outputs.release }}
         continue-on-error: true
         timeout-minutes: 10
-        uses: maestra-io/github-actions/sign-image@a4ecbf696bc63094df4bbe9378bdf8fd170839e9 # v1.115.5
+        uses: maestra-io/github-actions/sign-image@64b9f3831512e72b895dbbc8c1bf54d25280e2a4 # v1.121.1
         with:
           image: ${{ steps.ecr.outputs.registry }}/${{ needs.version.outputs.image }}-with-deps
           digest: ${{ steps.push.outputs.digest || steps.existing.outputs.digest }}
@@ -1654,6 +1654,7 @@ jobs:
           fail-on-cache-miss: true
       # Two layers, as in deps-image: node_modules stay in the gha cache while the lockfile does.
       - name: Dockerfile
+        id: dockerfile
         env:
           LAYOUT: ${{ needs.version.outputs.tests-layout }}
         run: |
@@ -1703,6 +1704,7 @@ jobs:
           } > "$RUNNER_TEMP/Dockerfile.e2e"
           echo "Playwright $v, tests/ ($LAYOUT), base $base@$d"
           # <<< e2e-image-context
+          { echo "base=$base@$d"; echo "digest=${d#sha256:}"; } >> "$GITHUB_OUTPUT"
       - name: ecr login
         id: ecr
         uses: maestra-io/github-actions/push-to-aws-ecr-repository@0b488dd7ca11b7bd0d5147b4b4887452a9b9f486 # v1.50.1
@@ -1816,6 +1818,52 @@ jobs:
             exit 1
           fi
           # <<< ecr-release-check
+      # The build also writes an OCI tar (SBOM), so BuildKit reads every layer of the Playwright
+      # base (1 GB) on each release, cached steps or not. From nora on us-iota that filled the
+      # node's NIC on a merge wave (HostNetworkInterfaceSaturated, 2026-11-30): the base is kept
+      # as an OCI layout in the cache next to the runners and handed to the build as the FROM.
+      - name: playwright base cache (restore)
+        if: ${{ steps.existing.outputs.skip != 'true' }}
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/playwright-oci
+          key: playwright-oci-${{ runner.os }}-${{ runner.arch }}-${{ steps.dockerfile.outputs.digest }}
+      - name: playwright base as an OCI layout
+        id: base
+        if: ${{ steps.existing.outputs.skip != 'true' }}
+        env:
+          BASE: ${{ steps.dockerfile.outputs.base }}
+        run: |
+          # >>> playwright-oci (scripts/test-e2e.sh runs this block)
+          dir="$RUNNER_TEMP/playwright-oci"
+          layout() { # the manifest digest of a layout that holds its config and every layer
+            local m l
+            m=$(jq -er '.manifests[0].digest' "$dir/index.json" 2>/dev/null) || return 1
+            for l in $(jq -er '.config.digest, .layers[].digest' "$dir/blobs/sha256/${m#sha256:}" 2>/dev/null || echo missing); do
+              [ -s "$dir/blobs/sha256/${l#sha256:}" ] || return 1
+            done
+            echo "$m"
+          }
+          if ! m=$(layout); then
+            rm -rf "${dir:?}"; mkdir -p "$RUNNER_TEMP/playwright-oci-ctx"
+            # FROM alone: the registry's own layer blobs, the pinned digest checked by the pull
+            if ! { docker buildx build --provenance=false --sbom=false --output "type=oci,dest=$dir,tar=false" \
+                     -f - "$RUNNER_TEMP/playwright-oci-ctx" <<<"FROM $BASE" && m=$(layout); }; then
+              echo "::warning::playwright base: no OCI layout, the build pulls $BASE from nora"; exit 0
+            fi
+            echo "fetched=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "ctx=$BASE=oci-layout://$dir@$m" >> "$GITHUB_OUTPUT"
+          echo "playwright base: OCI layout $(du -sh "$dir" | cut -f1), $m"
+          # <<< playwright-oci
+      - name: playwright base cache (save)
+        if: ${{ steps.base.outputs.fetched == 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/playwright-oci
+          key: playwright-oci-${{ runner.os }}-${{ runner.arch }}-${{ steps.dockerfile.outputs.digest }}
       - name: build and push ${{ needs.version.outputs.image }}-e2e:${{ needs.version.outputs.release }}
         id: push
         if: ${{ steps.existing.outputs.skip != 'true' }}
@@ -1823,6 +1871,8 @@ jobs:
         with:
           context: tests
           file: ${{ runner.temp }}/Dockerfile.e2e
+          # empty (no layout) = the FROM is pulled as written
+          build-contexts: ${{ steps.base.outputs.ctx }}
           build-args: BASE_REFRESH=${{ steps.week.outputs.week }}
           secrets: PRIVATE_PACKAGES_TOKEN=${{ steps.token.outputs.token }}
           provenance: false
@@ -1841,7 +1891,7 @@ jobs:
       - name: sign ${{ needs.version.outputs.image }}-e2e:${{ needs.version.outputs.release }}
         continue-on-error: true
         timeout-minutes: 10
-        uses: maestra-io/github-actions/sign-image@a4ecbf696bc63094df4bbe9378bdf8fd170839e9 # v1.115.5
+        uses: maestra-io/github-actions/sign-image@64b9f3831512e72b895dbbc8c1bf54d25280e2a4 # v1.121.1
         with:
           image: ${{ steps.ecr.outputs.registry }}/${{ needs.version.outputs.image }}-e2e
           digest: ${{ steps.push.outputs.digest || steps.existing.outputs.digest }}
@@ -1961,7 +2011,7 @@ jobs:
       id-token: write # Teleport join + cosign keyless
     steps:
       - uses: runs-on/action@17b59092eb37ebfdbb034460892887c09100eaa3 # v2.5.0
-      - uses: maestra-io/github-actions/bake-oci-manifests@a4ecbf696bc63094df4bbe9378bdf8fd170839e9 # v1.115.5
+      - uses: maestra-io/github-actions/bake-oci-manifests@64b9f3831512e72b895dbbc8c1bf54d25280e2a4 # v1.121.1
         with:
           service: ${{ needs.version.outputs.service }}
           images: ${{ needs.version.outputs.image }}
