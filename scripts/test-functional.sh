@@ -68,7 +68,8 @@ eq "$(grep -cF 'http-server@' "$wf")" "$(grep -cE '^ +(HTTP_SERVER: http-server@
 grep -qF 'key: mcf-${{ env.HTTP_SERVER }}-${{ runner.os }}-${{ runner.arch }}' "$wf" \
   || { echo "FAIL the http-server cache key does not carry its version"; exit 1; }
 functional_job=$(awk '/^  functional:$/ { on = 1; next } on && /^  [a-z]/ { exit } on' "$wf")
-eq "$(grep -cF "if: \${{ steps.server-cache.outputs.cache-hit != 'true' }}" <<<"$functional_job")" "3" "token, install and save run only on an http-server cache miss"
+eq "$(grep -cF "if: \${{ steps.server-cache.outputs.cache-matched-key == '' }}" <<<"$functional_job")" "2" "token and install run only on an http-server cache miss"
+eq "$(grep -cF "if: \${{ steps.server-cache-key.outputs.key != '' }}" <<<"$functional_job")" "1" "http-server is saved on a miss or under an older 5-day counter"
 eq "$(grep -cF "steps.chrome.outputs.system != 'true'" <<<"$functional_job")" "2" "nora credentials and the Playwright image skip on system Chrome"
 grep -A2 '^      functional-system-chrome:$' "$wf" | grep -qx '        default: false' \
   || { echo "FAIL functional-system-chrome is not opt-in"; exit 1; }

@@ -171,6 +171,9 @@ jobs:
       - name: nora-asset raw binary, tar and zip member, tampered download refused (stub curl)
         run: bash scripts/test-nora-asset.sh
 
+      - name: nora cache-save-key 5-day counter, re-save of an older entry, fixed after a rejected one
+        run: bash scripts/test-nora-cache-save-key.sh
+
       - name: nora-base-layout references, layouts as build contexts, re-save by the counter, failed export (stub docker)
         run: bash scripts/test-nora-base-layout.sh
 
