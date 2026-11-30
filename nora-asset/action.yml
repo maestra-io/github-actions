@@ -33,6 +33,15 @@ outputs:
 runs:
   using: composite
   steps:
+    # The asset comes from the cache next to the runners when it is there: nora-asset.sh
+    # (fetch-pinned.sh) takes a cached file only with the pinned sha256.
+    - name: asset cache
+      if: ${{ inputs.file == '' }}
+      continue-on-error: true
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/nora-asset/${{ inputs.sha256 }}
+        key: nora-asset-${{ inputs.sha256 }}
     - name: ${{ inputs.bin || 'asset' }} through nora
       id: fetch
       shell: bash
