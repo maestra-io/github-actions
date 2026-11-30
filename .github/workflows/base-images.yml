@@ -13,7 +13,7 @@
 #       permissions: { contents: read, id-token: write }
 #
 # What it judges (pr-checks/check-base-images.py): every image the PR ADDS against its
-# base branch, in any Dockerfile of the repo (FROM, COPY/ADD --from, RUN --mount from,
+# base branch, in any Dockerfile of the repo, whatever its name (FROM, COPY/ADD --from, RUN --mount from,
 # ARG defaults substituted), every packages.maestra.io `image:` of a compose file
 # (docker-compose*.y*ml, compose*.y*ml, `${VAR:-default}` taken), and every digest-pinned
 # packages.maestra.io image or `image:` of a workflow or action (job container/services),
