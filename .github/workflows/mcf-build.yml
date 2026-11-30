@@ -2235,10 +2235,11 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/mcf-http-server
-          key: mcf-${{ env.HTTP_SERVER }}-${{ runner.os }}-${{ runner.arch }}
+          key: mcf-${{ env.HTTP_SERVER }}-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
+          restore-keys: mcf-${{ env.HTTP_SERVER }}-${{ runner.os }}-${{ runner.arch }}
       - name: mint packages token
         id: token
-        if: ${{ steps.server-cache.outputs.cache-hit != 'true' }}
+        if: ${{ steps.server-cache.outputs.cache-matched-key == '' }}
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           AUDIENCE: ${{ inputs.packages-audience }}
@@ -2248,7 +2249,7 @@ jobs:
             core.setSecret(t);
             core.setOutput('token', t);
       - name: install http-server
-        if: ${{ steps.server-cache.outputs.cache-hit != 'true' }}
+        if: ${{ steps.server-cache.outputs.cache-matched-key == '' }}
         env:
           NPM_TOKEN: ${{ steps.token.outputs.token }}
           URL: ${{ inputs.packages-url }}
@@ -2260,11 +2261,22 @@ jobs:
           } > "$RUNNER_TEMP/npmrc"
           srv="$HOME/.cache/mcf-http-server"; mkdir -p "$srv"; cd "$srv"
           NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/npmrc" npm install --prefix "$srv" --no-save --no-audit --no-fund "$HTTP_SERVER"
-      - if: ${{ steps.server-cache.outputs.cache-hit != 'true' }}
+      # The cache bucket drops an entry 10 days after it was written, used or not: the saved key
+      # ends in a 5-day counter, and an entry restored under an older one is saved again.
+      - id: server-cache-key
+        env:
+          KEY: mcf-${{ env.HTTP_SERVER }}-${{ runner.os }}-${{ runner.arch }}-
+          MATCHED: ${{ steps.server-cache.outputs.cache-matched-key }}
+          PROBE: ~/.cache/mcf-http-server
+        run: |
+          key="$KEY$(( $(date +%s) / 432000 ))"
+          [ "$key" = "$MATCHED" ] || [ -z "$(ls -A "${PROBE/#\~/$HOME}" 2>/dev/null)" ] || echo "key=$key" >> "$GITHUB_OUTPUT"
+      - if: ${{ steps.server-cache-key.outputs.key != '' }}
+        continue-on-error: true
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/mcf-http-server
-          key: ${{ steps.server-cache.outputs.cache-primary-key }}
+          key: ${{ steps.server-cache-key.outputs.key }}
       # The tests hardcode :8080 (frontend-webhooks Common.ts), whatever BASE_URL says.
       - name: start http-server
         run: |

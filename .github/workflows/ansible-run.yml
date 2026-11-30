@@ -568,10 +568,13 @@ jobs:
           echo "version=${VER}" >> "$GITHUB_OUTPUT"
 
       - name: Cache Teleport binaries
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: teleport-cache
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.tool_cache }}/teleport
-          key: teleport-${{ runner.os }}-${{ runner.arch }}-${{ steps.tp-version.outputs.version }}
+          key: teleport-${{ runner.os }}-${{ runner.arch }}-${{ steps.tp-version.outputs.version }}-${{ github.run_id }}
+          restore-keys: teleport-${{ runner.os }}-${{ runner.arch }}-${{ steps.tp-version.outputs.version }}
 
       # Downloads the tarball from get.gravitational.com on every cache miss, so
       # it is one more internet dependency standing between a PR and its check.
@@ -588,6 +591,23 @@ jobs:
         uses: teleport-actions/setup@10b5e9f760190f027a1e04e342178d8d6e7eae30 # v2.0.0
         with:
           version: ${{ steps.tp-version.outputs.version }}
+      # The cache bucket drops an entry 10 days after it was written, used or not: the saved key
+      # ends in a 5-day counter, and an entry restored under an older one is saved again.
+      - id: teleport-cache-key
+        env:
+          KEY: teleport-${{ runner.os }}-${{ runner.arch }}-${{ steps.tp-version.outputs.version }}-
+          MATCHED: ${{ steps.teleport-cache.outputs.cache-matched-key }}
+          PROBE: ${{ runner.tool_cache }}/teleport
+        run: |
+          key="$KEY$(( $(date +%s) / 432000 ))"
+          [ "$key" = "$MATCHED" ] || [ -z "$(ls -A "$PROBE" 2>/dev/null)" ] || echo "key=$key" >> "$GITHUB_OUTPUT"
+      - name: Save Teleport binaries
+        if: ${{ steps.teleport-cache-key.outputs.key != '' }}
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.tool_cache }}/teleport
+          key: ${{ steps.teleport-cache-key.outputs.key }}
 
       # teleport-actions/auth mints the certificate by running tbot, whose heartbeat
       # to the proxy intermittently fails ("keepalive ping failed to receive ACK

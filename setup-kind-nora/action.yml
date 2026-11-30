@@ -75,7 +75,8 @@ runs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/nora-tool-cache/${{ steps.kind-plan.outputs.cache-key }}
-        key: ${{ steps.kind-plan.outputs.cache-key }}-fixed
+        # never an exact hit: the newest entry under the prefix (cache-save-key.sh)
+        key: ${{ steps.kind-plan.outputs.cache-key }}-${{ github.run_id }}
         restore-keys: ${{ steps.kind-plan.outputs.cache-key }}
     - name: kind through nora
       id: kind
@@ -86,12 +87,22 @@ runs:
         NORA_AUDIENCE: ${{ inputs.audience }}
         NORA_TOOL_CACHE_DIR: ${{ steps.kind-plan.outputs.cache-key != '' && format('{0}/nora-tool-cache/{1}', runner.temp, steps.kind-plan.outputs.cache-key) || '' }}
       run: bash "${GITHUB_ACTION_PATH}/../nora-tool/nora-tool.sh" kind install
+    - id: kind-save-key
+      shell: bash
+      env:
+        KEY: ${{ steps.kind-plan.outputs.cache-key }}
+        MATCHED: ${{ steps.kind-restore.outputs.cache-matched-key }}
+        FETCHED: ${{ steps.kind.outputs.save }}
+        DIR: ${{ runner.temp }}/nora-tool-cache/${{ steps.kind-plan.outputs.cache-key }}
+      run: bash "${GITHUB_ACTION_PATH}/../nora-tool/cache-save-key.sh"
     - name: kind binary into the cache
-      if: ${{ steps.kind.outputs.save == 'true' }}
+      # a fetched binary, or one restored under an older 5-day counter (cache-save-key.sh)
+      if: ${{ steps.kind-save-key.outputs.key != '' }}
+      continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/nora-tool-cache/${{ steps.kind-plan.outputs.cache-key }}
-        key: ${{ steps.kind-plan.outputs.cache-key }}${{ steps.kind-restore.outputs.cache-matched-key != '' && '-fixed' || '' }}
+        key: ${{ steps.kind-save-key.outputs.key }}
     - name: kubectl cache key
       id: kubectl-plan
       shell: bash
@@ -105,7 +116,8 @@ runs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/nora-tool-cache/${{ steps.kubectl-plan.outputs.cache-key }}
-        key: ${{ steps.kubectl-plan.outputs.cache-key }}-fixed
+        # never an exact hit: the newest entry under the prefix (cache-save-key.sh)
+        key: ${{ steps.kubectl-plan.outputs.cache-key }}-${{ github.run_id }}
         restore-keys: ${{ steps.kubectl-plan.outputs.cache-key }}
     - name: kubectl through nora
       id: kubectl
@@ -116,12 +128,22 @@ runs:
         NORA_AUDIENCE: ${{ inputs.audience }}
         NORA_TOOL_CACHE_DIR: ${{ steps.kubectl-plan.outputs.cache-key != '' && format('{0}/nora-tool-cache/{1}', runner.temp, steps.kubectl-plan.outputs.cache-key) || '' }}
       run: bash "${GITHUB_ACTION_PATH}/../nora-tool/nora-tool.sh" kubectl install
+    - id: kubectl-save-key
+      shell: bash
+      env:
+        KEY: ${{ steps.kubectl-plan.outputs.cache-key }}
+        MATCHED: ${{ steps.kubectl-restore.outputs.cache-matched-key }}
+        FETCHED: ${{ steps.kubectl.outputs.save }}
+        DIR: ${{ runner.temp }}/nora-tool-cache/${{ steps.kubectl-plan.outputs.cache-key }}
+      run: bash "${GITHUB_ACTION_PATH}/../nora-tool/cache-save-key.sh"
     - name: kubectl binary into the cache
-      if: ${{ steps.kubectl.outputs.save == 'true' }}
+      # a fetched binary, or one restored under an older 5-day counter (cache-save-key.sh)
+      if: ${{ steps.kubectl-save-key.outputs.key != '' }}
+      continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/nora-tool-cache/${{ steps.kubectl-plan.outputs.cache-key }}
-        key: ${{ steps.kubectl-plan.outputs.cache-key }}${{ steps.kubectl-restore.outputs.cache-matched-key != '' && '-fixed' || '' }}
+        key: ${{ steps.kubectl-save-key.outputs.key }}
     - name: node image through nora, kind cluster
       id: cluster
       shell: bash
