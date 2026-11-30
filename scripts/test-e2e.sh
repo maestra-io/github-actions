@@ -150,9 +150,12 @@ eq "$(grep -c '# >>> playwright-cache restore' "$wf")" "2" "playwright-cache in 
 eq "$cache_steps" "$(printf '%s\n%s' "$cache_first" "$cache_first")" "playwright-cache: functional and e2e carry the same copy"
 has "$e2e" "      # >>> playwright-cache restore" "e2e restores the Playwright image cache"
 has "$(jobtext functional)" "      # >>> playwright-cache restore" "functional restores the Playwright image cache"
-key='          key: playwright-image-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.digest }}'
-eq "$(grep -cF -- "$key" <<<"$cache_first")" "2" "restore and save use the digest key"
-hasnt "$cache_first" "restore-keys" "no prefix restore: only this digest is loaded"
+key='playwright-image-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.digest }}'
+# The bucket drops entries by age: restore is by the digest prefix, the saved key ends in a 5-day counter.
+has "$cache_first" "          restore-keys: $key" "restore by prefix: only this digest is loaded"
+has "$cache_first" "          KEY: $key-" "the saved key is the digest and the counter"
+has "$cache_first" '          key="$KEY$(( $(date +%s) / 432000 ))"' "the 5-day counter"
+has "$cache_first" "          HIT: \${{ steps.playwright-cache.outputs.cache-matched-key != '' }}" "an entry under an older counter is still loaded"
 for s in restore pack save; do
   has "$(awk -v n="playwright image cache ($s)" 'index($0,n){on=1} on&&/continue-on-error/{print;exit}' <<<"$cache_first")" \
     "continue-on-error: true" "cache $s never fails the job"
@@ -319,39 +322,14 @@ pkg "$pre/tests/node_modules/@playwright/test" 1.57.0-alpha-2025-10-01
 ctx_fails "$pre" lockfile "has no mcr.microsoft.com/playwright image"
 echo "e2e-image Dockerfile: ok"
 
-# The Playwright base as an OCI layout: a fake buildx writes one, the block hands it to the build.
-oci_prog=$(block playwright-oci)
-oci="$root/oci"; mkdir -p "$oci/bin"
-cat > "$oci/bin/docker" <<'D'
-#!/usr/bin/env bash
-echo "$*" >> "${FAKE_CALLS:?}"
-[ -z "${FAKE_FAIL:-}" ] || exit 1
-dest=$(sed -n 's/.*dest=\([^,]*\),tar=false.*/\1/p' <<<"$*"); mkdir -p "$dest/blobs/sha256"
-echo config > "$dest/blobs/sha256/c1"; echo layer > "$dest/blobs/sha256/l1"
-echo '{"config":{"digest":"sha256:c1"},"layers":[{"digest":"sha256:l1"}]}' > "$dest/blobs/sha256/m1"
-echo '{"manifests":[{"digest":"sha256:m1"}]}' > "$dest/index.json"
-D
-chmod 755 "$oci/bin/docker"
-oci_run() { # oci_run [FAKE_FAIL=1]: the block's step output; the calls land in $oci/calls
-  : > "$oci/out"; : > "$oci/calls"
-  env KEY=pw- MATCHED= "$@" PATH="$oci/bin:$PATH" RUNNER_TEMP="$oci/tmp" BASE=nora/pw:v1@sha256:abc GITHUB_OUTPUT="$oci/out" \
-    FAKE_CALLS="$oci/calls" bash -c "set -eo pipefail; $oci_prog" > "$oci/log" 2>&1 \
-    || { cat "$oci/log"; echo "FAIL playwright-oci exited non-zero"; exit 1; }
-}
-want_ctx="ctx=nora/pw:v1@sha256:abc=oci-layout://$oci/tmp/playwright-oci@sha256:m1"
-want_key="pw-$(($(date +%s) / 432000))" # the 5-day counter: an entry under an older one is saved again
-oci_run; eq "$(cat "$oci/out")" "$(printf 'key=%s\n%s' "$want_key" "$want_ctx")" "playwright-oci: a miss builds the layout and saves it"
-has "$(cat "$oci/calls")" "type=oci,dest=$oci/tmp/playwright-oci,tar=false" "playwright-oci: the layout is a directory"
-oci_run MATCHED="$want_key"; eq "$(cat "$oci/out")" "$want_ctx" "playwright-oci: a restored layout is used as is"
-eq "$(cat "$oci/calls")" "" "playwright-oci: a restored layout pulls nothing"
-oci_run MATCHED=pw-1; eq "$(cat "$oci/out")" "$(printf 'key=%s\n%s' "$want_key" "$want_ctx")" "playwright-oci: a layout under an older counter is saved again"
-eq "$(cat "$oci/calls")" "" "playwright-oci: saving again pulls nothing"
-rm -f "$oci/tmp/playwright-oci/blobs/sha256/l1"
-oci_run MATCHED="$want_key"; eq "$(cat "$oci/out")" "$(printf 'key=%s\n%s' "$want_key" "$want_ctx")" "playwright-oci: a layout without a layer is rebuilt and saved"
-rm -rf "$oci/tmp"
-oci_run FAKE_FAIL=1; eq "$(cat "$oci/out")" "" "playwright-oci: no layout, no build context"
-has "$(cat "$oci/log")" "::warning::playwright base: no OCI layout" "playwright-oci: a failed export is a warning, the build pulls from nora"
-has "$(jobtext e2e-image)" '          build-contexts: ${{ steps.base.outputs.ctx }}' "e2e-image builds on the layout"
+# The bases of the with-deps and e2e images come as OCI layouts from the runner cache (nora-base-layout).
+for spec in "deps-image|Dockerfile.deps" "e2e-image|Dockerfile.e2e"; do
+  jt=$(jobtext "${spec%%|*}")
+  has "$jt" "          dockerfile: \${{ runner.temp }}/${spec#*|}" "${spec%%|*} hands its Dockerfile to nora-base-layout"
+  has "$jt" "          name: ${spec%%|*}" "${spec%%|*} has its own layout cache"
+  has "$jt" '${{ steps.bases.outputs.contexts }}' "${spec%%|*} builds on the layouts"
+done
+has "$(jobtext deps-image)" '            deps-npm=${{ runner.temp }}/deps-npm' "with-deps keeps its npm context"
 echo "e2e-image base layout: ok"
 
 # Every nora image cache key ends in the 5-day counter (the bucket drops entries by age), and the line runs.

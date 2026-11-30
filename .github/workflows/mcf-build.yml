@@ -1222,7 +1222,7 @@ jobs:
       - name: sign ${{ needs.version.outputs.image }}:${{ needs.version.outputs.release }}
         continue-on-error: true
         timeout-minutes: 10
-        uses: maestra-io/github-actions/sign-image@64b9f3831512e72b895dbbc8c1bf54d25280e2a4 # v1.121.1
+        uses: maestra-io/github-actions/sign-image@3373a7ae9353708e9fa6faafa1314897182d465e # v1.121.5
         with:
           image: ${{ steps.ecr.outputs.registry }}/${{ needs.version.outputs.image }}
           digest: ${{ steps.push.outputs.digest || steps.existing.outputs.digest }}
@@ -1542,6 +1542,18 @@ jobs:
             exit 1
           fi
           # <<< ecr-release-check
+      # The build also writes an OCI tar (SBOM), so BuildKit reads every layer of the bases on each
+      # release, cached steps or not. From nora on us-iota that filled the node's NIC on a merge
+      # wave (HostNetworkInterfaceSaturated, 2026-11-30): the bases are kept as OCI layouts in the
+      # cache next to the runners. No layout = the FROM is pulled as written.
+      - name: base images from the runner cache
+        id: bases
+        if: ${{ steps.existing.outputs.skip != 'true' }}
+        continue-on-error: true
+        uses: maestra-io/github-actions/nora-base-layout@b29d03d10663f10866a85ce9e6a8a7d4fc772333 # v1.122.0
+        with:
+          dockerfile: ${{ runner.temp }}/Dockerfile.deps
+          name: deps-image
       - name: build and push ${{ needs.version.outputs.image }}-with-deps:${{ needs.version.outputs.release }}
         id: push
         if: ${{ steps.existing.outputs.skip != 'true' }}
@@ -1549,7 +1561,9 @@ jobs:
         with:
           context: .
           file: ${{ runner.temp }}/Dockerfile.deps
-          build-contexts: deps-npm=${{ runner.temp }}/deps-npm
+          build-contexts: |
+            deps-npm=${{ runner.temp }}/deps-npm
+            ${{ steps.bases.outputs.contexts }}
           provenance: false
           push: true
           tags: ${{ steps.ecr.outputs.registry }}/${{ needs.version.outputs.image }}-with-deps:${{ needs.version.outputs.release }}
@@ -1570,7 +1584,7 @@ jobs:
       - name: sign ${{ needs.version.outputs.image }}-with-deps:${{ needs.version.outputs.release }}
         continue-on-error: true
         timeout-minutes: 10
-        uses: maestra-io/github-actions/sign-image@64b9f3831512e72b895dbbc8c1bf54d25280e2a4 # v1.121.1
+        uses: maestra-io/github-actions/sign-image@3373a7ae9353708e9fa6faafa1314897182d465e # v1.121.5
         with:
           image: ${{ steps.ecr.outputs.registry }}/${{ needs.version.outputs.image }}-with-deps
           digest: ${{ steps.push.outputs.digest || steps.existing.outputs.digest }}
@@ -1659,7 +1673,6 @@ jobs:
           fail-on-cache-miss: true
       # Two layers, as in deps-image: node_modules stay in the gha cache while the lockfile does.
       - name: Dockerfile
-        id: dockerfile
         env:
           LAYOUT: ${{ needs.version.outputs.tests-layout }}
         run: |
@@ -1709,7 +1722,6 @@ jobs:
           } > "$RUNNER_TEMP/Dockerfile.e2e"
           echo "Playwright $v, tests/ ($LAYOUT), base $base@$d"
           # <<< e2e-image-context
-          { echo "base=$base@$d"; echo "digest=${d#sha256:}"; } >> "$GITHUB_OUTPUT"
       - name: ecr login
         id: ecr
         uses: maestra-io/github-actions/push-to-aws-ecr-repository@0b488dd7ca11b7bd0d5147b4b4887452a9b9f486 # v1.50.1
@@ -1825,61 +1837,18 @@ jobs:
             exit 1
           fi
           # <<< ecr-release-check
-      # The build also writes an OCI tar (SBOM), so BuildKit reads every layer of the Playwright
-      # base (1 GB) on each release, cached steps or not. From nora on us-iota that filled the
-      # node's NIC on a merge wave (HostNetworkInterfaceSaturated, 2026-11-30): the base is kept
-      # as an OCI layout in the cache next to the runners and handed to the build as the FROM.
-      # The cache bucket drops an entry 10 days after it was written, used or not. The saved key
-      # ends in a 5-day counter: the newest entry is restored by prefix, and one under an older
-      # counter is saved again from this runner, so a layout in use never goes back to nora.
-      - name: playwright base cache (restore)
-        id: base-cache
+      # The build also writes an OCI tar (SBOM), so BuildKit reads every layer of the bases on each
+      # release, cached steps or not. From nora on us-iota that filled the node's NIC on a merge
+      # wave (HostNetworkInterfaceSaturated, 2026-11-30): the bases are kept as OCI layouts in the
+      # cache next to the runners. No layout = the FROM is pulled as written.
+      - name: base images from the runner cache
+        id: bases
         if: ${{ steps.existing.outputs.skip != 'true' }}
         continue-on-error: true
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: maestra-io/github-actions/nora-base-layout@b29d03d10663f10866a85ce9e6a8a7d4fc772333 # v1.122.0
         with:
-          path: ${{ runner.temp }}/playwright-oci
-          key: playwright-oci-${{ runner.os }}-${{ runner.arch }}-${{ steps.dockerfile.outputs.digest }}-${{ github.run_id }}
-          restore-keys: playwright-oci-${{ runner.os }}-${{ runner.arch }}-${{ steps.dockerfile.outputs.digest }}
-      - name: playwright base as an OCI layout
-        id: base
-        if: ${{ steps.existing.outputs.skip != 'true' }}
-        env:
-          BASE: ${{ steps.dockerfile.outputs.base }}
-          KEY: playwright-oci-${{ runner.os }}-${{ runner.arch }}-${{ steps.dockerfile.outputs.digest }}-
-          MATCHED: ${{ steps.base-cache.outputs.cache-matched-key }}
-        run: |
-          # >>> playwright-oci (scripts/test-e2e.sh runs this block)
-          dir="$RUNNER_TEMP/playwright-oci"
-          layout() { # the manifest digest of a layout that holds its config and every layer
-            local m l
-            m=$(jq -er '.manifests[0].digest' "$dir/index.json" 2>/dev/null) || return 1
-            for l in $(jq -er '.config.digest, .layers[].digest' "$dir/blobs/sha256/${m#sha256:}" 2>/dev/null || echo missing); do
-              [ -s "$dir/blobs/sha256/${l#sha256:}" ] || return 1
-            done
-            echo "$m"
-          }
-          if ! m=$(layout); then
-            rm -rf "${dir:?}"; mkdir -p "$RUNNER_TEMP/playwright-oci-ctx"
-            # FROM alone: the registry's own layer blobs, the pinned digest checked by the pull
-            if ! { docker buildx build --provenance=false --sbom=false --output "type=oci,dest=$dir,tar=false" \
-                     -f - "$RUNNER_TEMP/playwright-oci-ctx" <<<"FROM $BASE" && m=$(layout); }; then
-              echo "::warning::playwright base: no OCI layout, the build pulls $BASE from nora"; exit 0
-            fi
-            MATCHED=
-          fi
-          key="$KEY$(( $(date +%s) / 432000 ))"
-          [ "$key" = "$MATCHED" ] || echo "key=$key" >> "$GITHUB_OUTPUT"
-          echo "ctx=$BASE=oci-layout://$dir@$m" >> "$GITHUB_OUTPUT"
-          echo "playwright base: OCI layout $(du -sh "$dir" | cut -f1), $m"
-          # <<< playwright-oci
-      - name: playwright base cache (save)
-        if: ${{ steps.base.outputs.key != '' && steps.base.outputs.ctx != '' }}
-        continue-on-error: true
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/playwright-oci
-          key: ${{ steps.base.outputs.key }}
+          dockerfile: ${{ runner.temp }}/Dockerfile.e2e
+          name: e2e-image
       - name: build and push ${{ needs.version.outputs.image }}-e2e:${{ needs.version.outputs.release }}
         id: push
         if: ${{ steps.existing.outputs.skip != 'true' }}
@@ -1887,8 +1856,7 @@ jobs:
         with:
           context: tests
           file: ${{ runner.temp }}/Dockerfile.e2e
-          # empty (no layout) = the FROM is pulled as written
-          build-contexts: ${{ steps.base.outputs.ctx }}
+          build-contexts: ${{ steps.bases.outputs.contexts }}
           build-args: BASE_REFRESH=${{ steps.week.outputs.week }}
           secrets: PRIVATE_PACKAGES_TOKEN=${{ steps.token.outputs.token }}
           provenance: false
@@ -1907,7 +1875,7 @@ jobs:
       - name: sign ${{ needs.version.outputs.image }}-e2e:${{ needs.version.outputs.release }}
         continue-on-error: true
         timeout-minutes: 10
-        uses: maestra-io/github-actions/sign-image@64b9f3831512e72b895dbbc8c1bf54d25280e2a4 # v1.121.1
+        uses: maestra-io/github-actions/sign-image@3373a7ae9353708e9fa6faafa1314897182d465e # v1.121.5
         with:
           image: ${{ steps.ecr.outputs.registry }}/${{ needs.version.outputs.image }}-e2e
           digest: ${{ steps.push.outputs.digest || steps.existing.outputs.digest }}
@@ -2027,7 +1995,7 @@ jobs:
       id-token: write # Teleport join + cosign keyless
     steps:
       - uses: runs-on/action@17b59092eb37ebfdbb034460892887c09100eaa3 # v2.5.0
-      - uses: maestra-io/github-actions/bake-oci-manifests@64b9f3831512e72b895dbbc8c1bf54d25280e2a4 # v1.121.1
+      - uses: maestra-io/github-actions/bake-oci-manifests@3373a7ae9353708e9fa6faafa1314897182d465e # v1.121.5
         with:
           service: ${{ needs.version.outputs.service }}
           images: ${{ needs.version.outputs.image }}
@@ -2206,7 +2174,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/playwright-image
-          key: playwright-image-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.digest }}
+          key: playwright-image-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.digest }}-${{ github.run_id }}
+          restore-keys: playwright-image-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.digest }}
       # <<< playwright-cache restore
       - name: playwright image (pull)
         id: pull
@@ -2214,7 +2183,7 @@ jobs:
         shell: bash
         env:
           IMAGE: ${{ steps.image.outputs.image }}
-          HIT: ${{ steps.playwright-cache.outputs.cache-hit }}
+          HIT: ${{ steps.playwright-cache.outputs.cache-matched-key != '' }}
         run: |
           # >>> playwright-pull (scripts/test-e2e.sh runs this block; all copies equal)
           f="$RUNNER_TEMP/playwright-image/image.tar.zst"
@@ -2237,22 +2206,29 @@ jobs:
       # >>> playwright-cache save
       - name: playwright image cache (pack)
         id: playwright-pack
-        if: ${{ steps.image.outputs.digest != '' && steps.playwright-cache.outputs.cache-hit != 'true' }}
+        if: ${{ steps.image.outputs.digest != '' }}
         continue-on-error: true
         shell: bash
         env:
           ID: ${{ steps.pull.outputs.id }}
+          KEY: playwright-image-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.digest }}-
+          MATCHED: ${{ steps.playwright-cache.outputs.cache-matched-key }}
         run: |
+          # The cache bucket drops an entry 10 days after it was written, used or not: the saved
+          # key ends in a 5-day counter, and an image restored under an older one is saved again.
+          key="$KEY$(( $(date +%s) / 432000 ))"
+          [ "$key" != "$MATCHED" ] || { echo "playwright image cache: unchanged ($key)"; exit 0; }
+          echo "key=$key" >> "$GITHUB_OUTPUT"
           mkdir -p "$RUNNER_TEMP/playwright-image"
           docker save "$ID" | zstd -T0 -3 -q -f -o "$RUNNER_TEMP/playwright-image/image.tar.zst"
           echo "playwright image cache: $(du -h "$RUNNER_TEMP/playwright-image/image.tar.zst" | cut -f1) saved for $ID"
       - name: playwright image cache (save)
-        if: ${{ steps.playwright-pack.outcome == 'success' }}
+        if: ${{ steps.playwright-pack.outcome == 'success' && steps.playwright-pack.outputs.key != '' }}
         continue-on-error: true
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/playwright-image
-          key: playwright-image-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.digest }}
+          key: ${{ steps.playwright-pack.outputs.key }}
       # <<< playwright-cache save
       # A nora install costs ~25 s per job: 48 packages, none of them used by the build or the tests.
       - id: server-cache
@@ -2518,7 +2494,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/playwright-image
-          key: playwright-image-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.digest }}
+          key: playwright-image-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.digest }}-${{ github.run_id }}
+          restore-keys: playwright-image-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.digest }}
       # <<< playwright-cache restore
       - name: playwright image (pull)
         id: pull
@@ -2526,7 +2503,7 @@ jobs:
         shell: bash
         env:
           IMAGE: ${{ steps.image.outputs.image }}
-          HIT: ${{ steps.playwright-cache.outputs.cache-hit }}
+          HIT: ${{ steps.playwright-cache.outputs.cache-matched-key != '' }}
         run: |
           # >>> playwright-pull (scripts/test-e2e.sh runs this block; all copies equal)
           f="$RUNNER_TEMP/playwright-image/image.tar.zst"
@@ -2549,22 +2526,29 @@ jobs:
       # >>> playwright-cache save
       - name: playwright image cache (pack)
         id: playwright-pack
-        if: ${{ steps.image.outputs.digest != '' && steps.playwright-cache.outputs.cache-hit != 'true' }}
+        if: ${{ steps.image.outputs.digest != '' }}
         continue-on-error: true
         shell: bash
         env:
           ID: ${{ steps.pull.outputs.id }}
+          KEY: playwright-image-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.digest }}-
+          MATCHED: ${{ steps.playwright-cache.outputs.cache-matched-key }}
         run: |
+          # The cache bucket drops an entry 10 days after it was written, used or not: the saved
+          # key ends in a 5-day counter, and an image restored under an older one is saved again.
+          key="$KEY$(( $(date +%s) / 432000 ))"
+          [ "$key" != "$MATCHED" ] || { echo "playwright image cache: unchanged ($key)"; exit 0; }
+          echo "key=$key" >> "$GITHUB_OUTPUT"
           mkdir -p "$RUNNER_TEMP/playwright-image"
           docker save "$ID" | zstd -T0 -3 -q -f -o "$RUNNER_TEMP/playwright-image/image.tar.zst"
           echo "playwright image cache: $(du -h "$RUNNER_TEMP/playwright-image/image.tar.zst" | cut -f1) saved for $ID"
       - name: playwright image cache (save)
-        if: ${{ steps.playwright-pack.outcome == 'success' }}
+        if: ${{ steps.playwright-pack.outcome == 'success' && steps.playwright-pack.outputs.key != '' }}
         continue-on-error: true
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/playwright-image
-          key: playwright-image-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.digest }}
+          key: ${{ steps.playwright-pack.outputs.key }}
       # <<< playwright-cache save
       # Outputs only: exported env would reach every later step (uploads, ingest).
       - id: vault
