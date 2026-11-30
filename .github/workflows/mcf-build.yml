@@ -642,6 +642,47 @@ jobs:
         with:
           path: ~/.npm/_cacache
           key: ${{ steps.npm-cache.outputs.cache-primary-key }}
+      # node_modules was restored, so npm's tarball store was not read. The cache bucket drops an
+      # entry 10 days after it was written, used or not: with no new save the next lockfile change
+      # (a Renovate wave over every MCF) would fetch all ~2500 packages from nora again. Once per
+      # 5-day counter the newest store is read from the cache and saved again from this runner.
+      - &npm-keep-lookup
+        if: ${{ steps.cache.outputs.cache-hit == 'true' }}
+        id: npm-keep
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm/_cacache
+          key: npm-cacache-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}-keep-${{ github.run_id }}
+          restore-keys: npm-cacache-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}-
+          lookup-only: true
+      - &npm-keep-key
+        if: ${{ steps.cache.outputs.cache-hit == 'true' && steps.npm-keep.outputs.cache-matched-key != '' }}
+        id: npm-keep-key
+        continue-on-error: true
+        env:
+          MATCHED: ${{ steps.npm-keep.outputs.cache-matched-key }}
+        run: |
+          # >>> npm-keep-key (scripts/test-functional.sh runs this block)
+          base=$(sed -E 's/-[0-9]{1,6}$//' <<<"$MATCHED")
+          key="$base-$(( $(date +%s) / 432000 ))"
+          [ "$key" = "$MATCHED" ] || echo "key=$key" >> "$GITHUB_OUTPUT"
+          # <<< npm-keep-key
+      - &npm-keep-restore
+        if: ${{ steps.cache.outputs.cache-hit == 'true' && steps.npm-keep-key.outputs.key != '' }}
+        id: npm-keep-restore
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm/_cacache
+          key: ${{ steps.npm-keep.outputs.cache-matched-key }}
+      - &npm-keep-save
+        if: ${{ steps.cache.outputs.cache-hit == 'true' && steps.npm-keep-restore.outputs.cache-hit == 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm/_cacache
+          key: ${{ steps.npm-keep-key.outputs.key }}
       - if: ${{ steps.cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -713,6 +754,10 @@ jobs:
       - *npm-cache-restore
       - *npm-ci
       - *npm-cache-save
+      - *npm-keep-lookup
+      - *npm-keep-key
+      - *npm-keep-restore
+      - *npm-keep-save
       - if: ${{ steps.cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

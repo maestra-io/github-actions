@@ -298,11 +298,17 @@ jobs:
       - name: Set Terraform plugin cache
         run: echo "TF_PLUGIN_CACHE_DIR=${{ runner.temp }}/terraform-plugins" >> "$GITHUB_ENV"
 
+      # The cache bucket drops an entry 10 days after it was written, used or not: the key ends in
+      # a 5-day counter, so an entry restored by prefix under an older one is saved again.
+      - id: cache-epoch
+        run: echo "c=$(( $(date +%s) / 432000 ))" >> "$GITHUB_OUTPUT"
       - name: Cache Terraform providers
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/terraform-plugins
-          key: tf-providers-${{ hashFiles('terraform/**/.terraform.lock.hcl') }}
+          key: tf-providers-${{ hashFiles('terraform/**/.terraform.lock.hcl') }}-${{ steps.cache-epoch.outputs.c }}
+          restore-keys: |
+            tf-providers-${{ hashFiles('terraform/**/.terraform.lock.hcl') }}
 
       # --- retry-once, and ONLY on the steps that dial the internet -----------
       # From here to "Terraform Plan/Apply" everything is setup: fetch a tool,

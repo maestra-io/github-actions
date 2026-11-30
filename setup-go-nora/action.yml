@@ -95,6 +95,11 @@ runs:
       with:
         path: ${{ runner.temp }}/nora-tool-cache/${{ steps.plan.outputs.cache-key }}
         key: ${{ steps.save-key.outputs.key }}
+    # The cache bucket drops an entry 10 days after it was written, used or not: the key ends in
+    # a 5-day counter, so an entry restored by prefix under an older one is saved again.
+    - id: cache-epoch
+      shell: bash
+      run: echo "c=$(( $(date +%s) / 432000 ))" >> "$GITHUB_OUTPUT"
     - name: Go module and build cache
       id: modules
       if: ${{ inputs.cache == 'true' && hashFiles(inputs.cache-dependency-path || '**/go.sum') != '' }}
@@ -103,4 +108,6 @@ runs:
         path: |
           ${{ steps.install.outputs.gomodcache }}
           ${{ steps.install.outputs.gocache }}
-        key: setup-go-nora-${{ runner.os }}-${{ runner.arch }}-go-${{ steps.install.outputs.version }}-${{ hashFiles(inputs.cache-dependency-path || '**/go.sum') }}
+        key: setup-go-nora-${{ runner.os }}-${{ runner.arch }}-go-${{ steps.install.outputs.version }}-${{ hashFiles(inputs.cache-dependency-path || '**/go.sum') }}-${{ steps.cache-epoch.outputs.c }}
+        restore-keys: |
+          setup-go-nora-${{ runner.os }}-${{ runner.arch }}-go-${{ steps.install.outputs.version }}-${{ hashFiles(inputs.cache-dependency-path || '**/go.sum') }}

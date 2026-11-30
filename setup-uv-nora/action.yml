@@ -141,10 +141,17 @@ runs:
           uv venv --clear "$v"
           { echo "VIRTUAL_ENV=$v"; } >> "$GITHUB_ENV"; echo "$v/bin" >> "$GITHUB_PATH"; echo "venv=$v" >> "$GITHUB_OUTPUT"
         fi
+    # The cache bucket drops an entry 10 days after it was written, used or not: the key ends in
+    # a 5-day counter, so an entry restored by prefix under an older one is saved again.
+    - id: cache-epoch
+      shell: bash
+      run: echo "c=$(( $(date +%s) / 432000 ))" >> "$GITHUB_OUTPUT"
     - name: uv cache
       id: uv-cache
       if: ${{ inputs.enable-cache == 'true' }}
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.venv.outputs.cache-dir }}
-        key: setup-uv-nora-${{ runner.os }}-${{ runner.arch }}-${{ inputs.python-version }}-${{ hashFiles(inputs.cache-dependency-glob || '**/uv.lock', inputs.cache-dependency-glob || '**/requirements*.txt') }}
+        key: setup-uv-nora-${{ runner.os }}-${{ runner.arch }}-${{ inputs.python-version }}-${{ hashFiles(inputs.cache-dependency-glob || '**/uv.lock', inputs.cache-dependency-glob || '**/requirements*.txt') }}-${{ steps.cache-epoch.outputs.c }}
+        restore-keys: |
+          setup-uv-nora-${{ runner.os }}-${{ runner.arch }}-${{ inputs.python-version }}-${{ hashFiles(inputs.cache-dependency-glob || '**/uv.lock', inputs.cache-dependency-glob || '**/requirements*.txt') }}

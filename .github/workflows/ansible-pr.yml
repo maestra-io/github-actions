@@ -191,13 +191,19 @@ jobs:
             exit 1
           fi
           # <<< python-deps
+      # The cache bucket drops an entry 10 days after it was written, used or not: the key ends in
+      # a 5-day counter, so an entry restored by prefix under an older one is saved again.
+      - id: cache-epoch
+        run: echo "c=$(( $(date +%s) / 432000 ))" >> "$GITHUB_OUTPUT"
       - name: Cache Ansible Galaxy collections
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.ansible/collections
           # "nora": collections cached before Galaxy went through nora (a version
           # younger than 3 days among them) are not restored.
-          key: galaxy-nora-${{ runner.os }}-${{ hashFiles(inputs.requirements_galaxy) }}
+          key: galaxy-nora-${{ runner.os }}-${{ hashFiles(inputs.requirements_galaxy) }}-${{ steps.cache-epoch.outputs.c }}
+          restore-keys: |
+            galaxy-nora-${{ runner.os }}-${{ hashFiles(inputs.requirements_galaxy) }}
       # Galaxy through nora (packages.maestra.io/ansible/, issues-maestra#1649 s9):
       # collection versions younger than 3 days are hidden there, so a range like
       # ">=8.0.0" resolves to the newest mature release. The ANSIBLE_GALAXY_SERVER_*
