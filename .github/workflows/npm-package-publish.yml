@@ -134,7 +134,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0 # semantic-release walks the history to the last tag
       - id: node
-        uses: maestra-io/github-actions/setup-node-nora@f94fb6af4c103d49c6b6061267fc1f9fbd484d98 # v1.122.3
+        uses: maestra-io/github-actions/setup-node-nora@df604c89ca5bf64808e602c7b027034a307268b7 # v1.122.5
         with:
           node-version: ${{ inputs.node-version }}
           node-version-file: ${{ inputs.node-version == '' && inputs.node-version-file || '' }}

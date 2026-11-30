@@ -138,7 +138,7 @@ jobs:
       # image setup-python downloads + copies a toolcache Python (~21s); uv
       # fetches a standalone build in ~2s. The venv lives in runner.temp, NOT
       # the workspace, so yamllint/ansible-lint over `lint_paths` never see it.
-      - uses: maestra-io/github-actions/setup-uv-nora@f94fb6af4c103d49c6b6061267fc1f9fbd484d98 # v1.122.3
+      - uses: maestra-io/github-actions/setup-uv-nora@df604c89ca5bf64808e602c7b027034a307268b7 # v1.122.5
         with:
           version: "0.13.6"
           enable-cache: false

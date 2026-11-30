@@ -675,15 +675,15 @@ jobs:
 
       # ── test-command on the runner (the repo's GitLab test jobs) ─────────
       - if: ${{ inputs.docker-test-target == '' && inputs.test-command != '' && inputs.python-version != '' }}
-        uses: maestra-io/github-actions/setup-python-nora@f94fb6af4c103d49c6b6061267fc1f9fbd484d98 # v1.122.3
+        uses: maestra-io/github-actions/setup-python-nora@df604c89ca5bf64808e602c7b027034a307268b7 # v1.122.5
         with:
           python-version: ${{ inputs.python-version }}
       - if: ${{ inputs.docker-test-target == '' && inputs.test-command != '' && inputs.node-version != '' }}
-        uses: maestra-io/github-actions/setup-node-nora@f94fb6af4c103d49c6b6061267fc1f9fbd484d98 # v1.122.3
+        uses: maestra-io/github-actions/setup-node-nora@df604c89ca5bf64808e602c7b027034a307268b7 # v1.122.5
         with:
           node-version: ${{ inputs.node-version }}
       - if: ${{ inputs.docker-test-target == '' && inputs.test-command != '' && inputs.uv-version != '' }}
-        uses: maestra-io/github-actions/setup-uv-nora@f94fb6af4c103d49c6b6061267fc1f9fbd484d98 # v1.122.3
+        uses: maestra-io/github-actions/setup-uv-nora@df604c89ca5bf64808e602c7b027034a307268b7 # v1.122.5
         with:
           version: ${{ inputs.uv-version }}
           enable-cache: false
