@@ -165,9 +165,10 @@ jobs:
           IMAGE: ${{ env.REPOSITORY }}
           RELEASE: ${{ env.TAG }}
           DIGEST: ${{ steps.build-b.outputs.digest }}
+          DIGEST_A: ${{ steps.build.outputs.digest }}
           AWS_REGION: us-west-2
         run: |
-          [ "$DIGEST" != "${{ steps.build.outputs.digest }}" ] || { echo "::error::a and b built to the same digest"; exit 1; }
+          [ "$DIGEST" != "$DIGEST_A" ] || { echo "::error::a and b built to the same digest"; exit 1; }
           : > "$RUNNER_TEMP/out"
           if GITHUB_OUTPUT="$RUNNER_TEMP/out" bash -eo pipefail "$RUNNER_TEMP/check.sh" > "$RUNNER_TEMP/check.log" 2>&1; then echo "::error::check accepted another digest for an existing tag"; exit 1; fi
           # the digest guard, not an ECR read error, must be what failed

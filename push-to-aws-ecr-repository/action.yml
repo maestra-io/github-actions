@@ -133,6 +133,7 @@ runs:
         proxy: ${{ inputs.teleportFqdn }}
 
     - name: Mint Teleport workload-identity JWT for AWS
+      id: svid
       if: ${{ inputs.awsAccessKey == '' }}
       shell: bash
       env:
@@ -165,7 +166,7 @@ runs:
         # on configuration errors (../tbot-join/tbot-join.sh, same ref as this action).
         bash "${GITHUB_ACTION_PATH}/../tbot-join/tbot-join.sh" -c "$out/tbot.yaml" -r "$out/svid/jwt_svid" \
           -l "token ${token}" -H "does ${token} exist in image-push-tokens.yaml, and does the job have id-token: write?"
-        echo "PUSH_ECR_JWT_SVID=$out/svid/jwt_svid" >> "$GITHUB_ENV"
+        echo "file=$out/svid/jwt_svid" >> "$GITHUB_OUTPUT"
 
     - name: Configure AWS Credentials (workload identity)
       if: ${{ inputs.awsAccessKey == '' }}
@@ -173,7 +174,7 @@ runs:
       with:
         role-to-assume: ${{ inputs.awsRoleArn }}
         aws-region: ${{ steps.region.outputs.value }}
-        web-identity-token-file: ${{ env.PUSH_ECR_JWT_SVID }}
+        web-identity-token-file: ${{ steps.svid.outputs.file }}
 
     - name: Login to Amazon ECR Private
       id: login-ecr

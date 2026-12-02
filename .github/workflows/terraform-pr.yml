@@ -133,6 +133,8 @@ jobs:
     steps:
       - uses: runs-on/action@17b59092eb37ebfdbb034460892887c09100eaa3 # v2.5.0
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Terraform
         uses: maestra-io/github-actions/setup-terraform-nora@df604c89ca5bf64808e602c7b027034a307268b7 # v1.122.5
@@ -150,7 +152,6 @@ jobs:
       matrix:
         env: ${{ fromJSON(inputs.envs) }}
     uses: ./.github/workflows/terraform-run.yml
-    secrets: inherit
     with:
       region: ${{ matrix.env.region }}
       environment: ${{ matrix.env.environment }}
@@ -207,16 +208,20 @@ jobs:
 
       - name: Post PR comment
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          COMMENT_MAX_CHARS: ${{ inputs.comment_max_chars }}
+          FMT_STATUS: ${{ needs.fmt.result }}
+          PLAN_STATUS: ${{ needs.plan.result }}
         with:
           script: |
             const fs = require('fs');
             const path = require('path');
 
             const MARKER = '<!-- terraform-plan-diff -->';
-            const MAX_PER_ENV = parseInt('${{ inputs.comment_max_chars }}', 10) || 4000;
+            const MAX_PER_ENV = parseInt(process.env.COMMENT_MAX_CHARS, 10) || 4000;
 
-            const fmtStatus = '${{ needs.fmt.result }}';
-            const planStatus = '${{ needs.plan.result }}';
+            const fmtStatus = process.env.FMT_STATUS;
+            const planStatus = process.env.PLAN_STATUS;
 
             const icon = (s) => s === 'success' ? '✅' : s === 'skipped' ? '⏭️' : '❌';
 

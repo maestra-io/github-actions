@@ -441,7 +441,8 @@ jobs:
       id-token: write
   gitleaks-no-oidc:
     uses: ./.github/workflows/gitleaks.yml
-    secrets: inherit
+    secrets:
+      GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
     with:
       ref: ${{ github.event.pull_request.head.sha || github.sha }}
     permissions:

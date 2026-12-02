@@ -74,7 +74,8 @@ A repo without a `uv.lock` fails the install step: there is no PyPI path
 
 Optional passthrough **secrets** (declared `required:false`, harmlessly empty elsewhere):
 `VECTOR_SIEM_BASIC_AUTH_USER`, `VECTOR_SIEM_BASIC_AUTH_PASSWORD`, `PROXMOX_MONITORING_PASSWORD`
-— callers use `secrets: inherit`.
+— a caller passes the ones it has by name (`secrets: { VECTOR_SIEM_BASIC_AUTH_USER: ${{ secrets.VECTOR_SIEM_BASIC_AUTH_USER }}, … }`),
+not `secrets: inherit`; a caller with none of them passes no `secrets:`.
 
 Preserved behaviors (every consumer relies on ≥1): dynamic Teleport version discovery
 (`/webapi/find` → `auto_update.tools_version // server_version`) + version-keyed binary cache,
@@ -106,7 +107,7 @@ produce their own table row.
 
 ## Per-repo caller mapping (all 7)
 
-Every caller is `uses: maestra-io/github-actions/.github/workflows/<x>.yml@<sha>` + `secrets: inherit`.
+Every caller is `uses: maestra-io/github-actions/.github/workflows/<x>.yml@<sha>` + the secrets above by name (no `secrets: inherit`).
 
 ### 1. maestra-nat-gateway (PILOT) — vault none, mitogen, 3-dim
 - **ansible-run.yml**: repo-local shim → central `ansible-run.yml`, pins

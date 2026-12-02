@@ -152,6 +152,8 @@ jobs:
       - uses: runs-on/action@17b59092eb37ebfdbb034460892887c09100eaa3 # v2.5.0
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: maestra-io/github-actions/setup-python-nora@df604c89ca5bf64808e602c7b027034a307268b7 # v1.122.5
@@ -383,7 +385,10 @@ jobs:
     #     acceptance criterion is a <=10 min per-host cycle (issues-maestra#1373).
     if: ${{ inputs.mode != 'undrain-only' && inputs.mode != 'stage' && inputs.mode != 'binary-update' }}
     uses: ./.github/workflows/ansible-run.yml
-    secrets: inherit
+    secrets:
+      VECTOR_SIEM_BASIC_AUTH_USER: ${{ secrets.VECTOR_SIEM_BASIC_AUTH_USER }}
+      VECTOR_SIEM_BASIC_AUTH_PASSWORD: ${{ secrets.VECTOR_SIEM_BASIC_AUTH_PASSWORD }}
+      PROXMOX_MONITORING_PASSWORD: ${{ secrets.PROXMOX_MONITORING_PASSWORD }}
     with:
       playbook: ${{ inputs.playbook }}
       inventory: ${{ inputs.inventory }}
@@ -442,7 +447,10 @@ jobs:
       max-parallel: 1
       fail-fast: true
     uses: ./.github/workflows/ansible-run.yml
-    secrets: inherit
+    secrets:
+      VECTOR_SIEM_BASIC_AUTH_USER: ${{ secrets.VECTOR_SIEM_BASIC_AUTH_USER }}
+      VECTOR_SIEM_BASIC_AUTH_PASSWORD: ${{ secrets.VECTOR_SIEM_BASIC_AUTH_PASSWORD }}
+      PROXMOX_MONITORING_PASSWORD: ${{ secrets.PROXMOX_MONITORING_PASSWORD }}
     with:
       playbook: ${{ inputs.playbook }}
       inventory: ${{ inputs.inventory }}

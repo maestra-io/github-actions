@@ -10,16 +10,15 @@
 #       permissions: { contents: read, id-token: write } # its tools come from nora
 #
 # The secret scan is not here and not in any shared workflow: it is each repo's own
-# workflow calling gitleaks.yml (gitleaks/gitleaks-action):
+# workflow calling gitleaks.yml (no secrets: it reads none):
 #
 # .github/workflows/gitleaks.yml in the repo:
 #   name: gitleaks
 #   on: pull_request
-#   permissions: { contents: read, pull-requests: write }
+#   permissions: { contents: read, id-token: write }
 #   jobs:
 #     gitleaks:
 #       uses: maestra-io/github-actions/.github/workflows/gitleaks.yml@main
-#       secrets: inherit
 #
 # Everything is scoped to what the PR changes, so a file nobody touched never blocks a
 # merge:

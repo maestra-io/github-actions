@@ -376,6 +376,9 @@ jobs:
         with:
           # Empty = actions/checkout's default (the caller's commit).
           ref: ${{ inputs.checkout_ref }}
+          # Kept: "Refuse an ancestor of the branch tip" runs `git fetch origin` in this
+          # clone, which needs the credential on a private caller repository.
+          persist-credentials: true
 
       # A caller cannot add a step to this job, and reading its last successful run
       # needs actions: read, which the callers do not grant; the branch tip needs
@@ -1291,11 +1294,15 @@ jobs:
       # --- Vault tunnel teardown -----------------------------------------
       - name: Stop Vault tunnel
         if: ${{ always() && inputs.vault_mode == 'tunnel' && steps.vault-tunnel.outputs.tunnel_pid != '' }}
-        run: kill "${{ steps.vault-tunnel.outputs.tunnel_pid }}" || true
+        env:
+          TUNNEL_PID: ${{ steps.vault-tunnel.outputs.tunnel_pid }}
+        run: kill "$TUNNEL_PID" || true
 
       - name: Stop Teleport app tunnels
         if: ${{ always() && steps.app-tunnels.outputs.pid != '' }}
-        run: kill "${{ steps.app-tunnels.outputs.pid }}" || true
+        env:
+          TUNNEL_PID: ${{ steps.app-tunnels.outputs.pid }}
+        run: kill "$TUNNEL_PID" || true
 
       # --- Proxmox token cleanup -----------------------------------------
       - name: Cleanup Proxmox API token

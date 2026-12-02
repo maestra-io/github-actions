@@ -146,7 +146,6 @@ permissions:
 jobs:
   run:
     uses: ./.github/workflows/terraform-run.yml
-    secrets: inherit
     with:
       region: ${{ inputs.region }}
       environment: ${{ inputs.environment }}

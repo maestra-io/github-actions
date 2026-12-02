@@ -152,7 +152,10 @@ permissions:
 jobs:
   run:
     uses: ./.github/workflows/ansible-run.yml
-    secrets: inherit
+    secrets:
+      VECTOR_SIEM_BASIC_AUTH_USER: ${{ secrets.VECTOR_SIEM_BASIC_AUTH_USER }}
+      VECTOR_SIEM_BASIC_AUTH_PASSWORD: ${{ secrets.VECTOR_SIEM_BASIC_AUTH_PASSWORD }}
+      PROXMOX_MONITORING_PASSWORD: ${{ secrets.PROXMOX_MONITORING_PASSWORD }}
     with:
       playbook: ${{ inputs.playbook }}
       inventory: ${{ inputs.inventory }}
