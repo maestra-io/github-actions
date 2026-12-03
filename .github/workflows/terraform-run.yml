@@ -425,9 +425,12 @@ jobs:
       - name: Export Teleport identity for subsequent steps
         # HIDDEN CONTRACT: terraform local-exec provisioners in the consumer
         # repos run bare `tsh ssh ...` and rely on this ambient session.
+        env:
+          IDENTITY_FILE: ${{ steps.teleport-auth.outputs.identity-file || steps.teleport-auth-retry.outputs.identity-file }}
+          DEST_DIR: ${{ steps.teleport-auth.outputs.destination-dir || steps.teleport-auth-retry.outputs.destination-dir }}
         run: |
-          echo "TELEPORT_IDENTITY_FILE=${{ steps.teleport-auth.outputs.identity-file || steps.teleport-auth-retry.outputs.identity-file }}" >> "$GITHUB_ENV"
-          echo "TBOT_DEST_DIR=${{ steps.teleport-auth.outputs.destination-dir || steps.teleport-auth-retry.outputs.destination-dir }}" >> "$GITHUB_ENV"
+          echo "TELEPORT_IDENTITY_FILE=${IDENTITY_FILE}" >> "$GITHUB_ENV"
+          echo "TBOT_DEST_DIR=${DEST_DIR}" >> "$GITHUB_ENV"
           echo "TELEPORT_PROXY=${TELEPORT_FQDN}" >> "$GITHUB_ENV"
 
       # The Proxmox API tunnel's own identity (proxmox_tunnel_join_token): Teleport
@@ -1257,13 +1260,16 @@ jobs:
           TELEPORT_HOSTS: ${{ steps.nodes.outputs.teleport_hosts }}
           API_HOST_IN: ${{ steps.api-token.outputs.host }}
           TOKEN_NAME_IN: ${{ steps.api-token.outputs.token_name }}
+          VAULT_TUNNEL_PID: ${{ steps.vault-tunnel.outputs.tunnel_pid }}
+          PVE_ENGINE_TUNNEL_PID: ${{ steps.pve-engine-tunnel.outputs.tunnel_pid }}
+          TUNNEL_PIDS: ${{ steps.ssh-tunnel.outputs.tunnel_pids }} ${{ steps.ssh-direct.outputs.tunnel_pids }} ${{ steps.api-tunnel.outputs.tunnel_pid }}
         run: |
           # Stop Vault tunnel
-          if [ -n "${{ steps.vault-tunnel.outputs.tunnel_pid }}" ]; then
-            kill "${{ steps.vault-tunnel.outputs.tunnel_pid }}" 2>/dev/null || true
+          if [ -n "$VAULT_TUNNEL_PID" ]; then
+            kill "$VAULT_TUNNEL_PID" 2>/dev/null || true
           fi
-          if [ -n "${{ steps.pve-engine-tunnel.outputs.tunnel_pid }}" ]; then
-            kill "${{ steps.pve-engine-tunnel.outputs.tunnel_pid }}" 2>/dev/null || true
+          if [ -n "$PVE_ENGINE_TUNNEL_PID" ]; then
+            kill "$PVE_ENGINE_TUNNEL_PID" 2>/dev/null || true
           fi
 
           # Remove the per-run Proxmox API token
@@ -1294,7 +1300,8 @@ jobs:
           kill "${SSH_AGENT_PID:-}" 2>/dev/null || true
 
           # Kill all tunnels (node SSH proxied + node SSH direct + API)
-          for PID in ${{ steps.ssh-tunnel.outputs.tunnel_pids }} ${{ steps.ssh-direct.outputs.tunnel_pids }} ${{ steps.api-tunnel.outputs.tunnel_pid }}; do
+          read -r -a ALL_TUNNEL_PIDS <<< "$TUNNEL_PIDS"
+          for PID in "${ALL_TUNNEL_PIDS[@]}"; do
             kill "$PID" 2>/dev/null || true
           done
           rm -f /tmp/proxmox-key /tmp/proxmox-key.pub /tmp/ak-edit.sh
@@ -1311,6 +1318,7 @@ jobs:
           SITE: ${{ inputs.site }}
           ENV_DIR_EFFECTIVE: ${{ inputs.env_dir != '' && inputs.env_dir || inputs.environment }}
           ROLLING: ${{ inputs.rolling }}
+          JOB_STATUS: ${{ job.status }}
         run: |
           {
             echo "## Terraform ${ACTION}"
@@ -1323,6 +1331,6 @@ jobs:
             echo "| **Site** | ${SITE} |"
             echo "| **Action** | ${ACTION} |"
             echo "| **Rolling** | ${ROLLING} |"
-            echo "| **Status** | ${{ job.status }} |"
+            echo "| **Status** | ${JOB_STATUS} |"
             echo "| **Timestamp** | $(date -u) |"
           } >> "$GITHUB_STEP_SUMMARY"

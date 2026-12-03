@@ -8,13 +8,14 @@
 #     package:
 #       uses: maestra-io/github-actions/.github/workflows/npm-package-publish.yml@main
 #       permissions: { contents: write, id-token: write, issues: write, pull-requests: write }
-#       secrets: inherit
+#       secrets:
+#         FRONTEND_RELEASE_APP_PRIVATE_KEY: ${{ secrets.FRONTEND_RELEASE_APP_PRIVATE_KEY }}
 #
 # Release token: semantic-release pushes its version commit (@semantic-release/git)
 # to the default branch, which a gitleaks ruleset closes to direct pushes. The push
 # goes as the GitHub App maestra-frontend-release (a bypass actor of that ruleset):
 # org variable FRONTEND_RELEASE_APP_ID + org secret FRONTEND_RELEASE_APP_PRIVATE_KEY,
-# which reaches this workflow only through the caller's `secrets: inherit`, and only
+# which reaches this workflow only when the caller passes it (above), and only
 # in repos selected on the secret. Without the secret the release falls back to
 # github.token and fails on a ruleset-protected branch.
 #

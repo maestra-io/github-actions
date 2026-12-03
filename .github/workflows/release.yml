@@ -58,6 +58,8 @@ jobs:
           # the previous one; a shallow clone has neither.
           fetch-depth: 0
           fetch-tags: true
+          # The job pushes the release tags with this credential (git push below).
+          persist-credentials: true
 
       # The decision is a shell script with its own test suite
       # (ci/tests/test-next-version.sh, wired into selftest.yml) rather than
@@ -118,6 +120,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NEXT: ${{ steps.version.outputs.next }}
           PREV: ${{ steps.version.outputs.prev }}
+          BUMP: ${{ steps.version.outputs.bump }}
         run: |
           set -euo pipefail
           # --notes-start-tag scopes the generated notes to the commits since
@@ -133,6 +136,6 @@ jobs:
           {
             echo "### Released \`${NEXT}\`"
             echo
-            echo "Bump: \`${{ steps.version.outputs.bump }}\` from \`${PREV:-none}\`."
+            echo "Bump: \`${BUMP}\` from \`${PREV:-none}\`."
             echo "Major alias \`${NEXT%%.*}\` now points here."
           } >> "$GITHUB_STEP_SUMMARY"

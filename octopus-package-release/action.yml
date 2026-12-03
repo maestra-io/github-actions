@@ -38,13 +38,17 @@ runs:
       id: package-info
       shell: bash
       run: |
-        echo "package-path=./packages/${{ inputs.octopusProject }}.${{ inputs.version }}.zip" >> $GITHUB_OUTPUT
+        echo "package-path=./packages/${INPUTS_OCTOPUSPROJECT}.${INPUTS_VERSION}.zip" >> $GITHUB_OUTPUT
+      env:
+        INPUTS_OCTOPUSPROJECT: ${{ inputs.octopusProject }}
+        INPUTS_VERSION: ${{ inputs.version }}
 
     # octo runs from its image through nora (issues-maestra#1649): a `uses: docker://` image
     # is pulled by the runner at job setup, around nora. Needs `permissions: id-token: write`.
     # The image's entrypoint and the docker:// mount of the workspace are kept: paths stay
     # relative to the workspace, the arguments are the ones docker:// passed.
     - name: Pull octo through nora
+      id: octo
       shell: bash
       env:
         OCTO_IMAGE: packages.maestra.io/docker-hub/octopusdeploy/octo:9.1.7@sha256:0ca92b9e81e6b3ec29fcca0b89765f35065db1e30e6898dee03e6ddc0ca92054
@@ -58,7 +62,7 @@ runs:
         ( umask 077; printf 'token:%s' "$token" | base64 | tr -d '\n' \
           | jq -Rn '{auths: {"packages.maestra.io": {auth: input}}}' > "$cfg/config.json" )
         DOCKER_CONFIG="$cfg" docker pull -q "$OCTO_IMAGE"
-        echo "OCTO_IMAGE=$OCTO_IMAGE" >> "$GITHUB_ENV"
+        echo "image=$OCTO_IMAGE" >> "$GITHUB_OUTPUT"
 
     - name: Create and upload octopus package
       shell: bash
@@ -68,6 +72,7 @@ runs:
         PROJECT: ${{ inputs.octopusProject }}
         VERSION: ${{ inputs.version }}
         FOLDER: ${{ inputs.folderToPack }}
+        OCTO_IMAGE: ${{ steps.octo.outputs.image }}
       run: |
         docker run --rm -e OCTOPUS_CLI_API_KEY -e OCTOPUS_CLI_SERVER -v "$PWD:$PWD" -w "$PWD" "$OCTO_IMAGE" \
           pack --id "$PROJECT" --version "$VERSION" --outFolder ./packages --include "$FOLDER" \
@@ -79,6 +84,7 @@ runs:
         OCTOPUS_CLI_API_KEY: ${{ inputs.OCTOPUS_CLI_API_KEY }}
         OCTOPUS_CLI_SERVER: ${{ inputs.OCTOPUS_CLI_SERVER }}
         PACKAGE: ${{ steps.package-info.outputs.package-path }}
+        OCTO_IMAGE: ${{ steps.octo.outputs.image }}
         SPACE: ${{ inputs.space }}
       run: |
         docker run --rm -e OCTOPUS_CLI_API_KEY -e OCTOPUS_CLI_SERVER -v "$PWD:$PWD" -w "$PWD" "$OCTO_IMAGE" \
@@ -94,6 +100,7 @@ runs:
         SPACE: ${{ inputs.space }}
         GIT_REF: ${{ inputs.gitRef }}
         RELEASE_NOTES: ${{ inputs.releaseNotes }}
+        OCTO_IMAGE: ${{ steps.octo.outputs.image }}
       run: |
         args=(create-release --project "$PROJECT" --version "$VERSION" --packageVersion "$VERSION" --space "$SPACE")
         [ -z "$GIT_REF" ] || args+=(--gitRef "$GIT_REF")

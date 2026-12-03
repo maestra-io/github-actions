@@ -134,6 +134,8 @@ jobs:
     steps:
       - uses: runs-on/action@17b59092eb37ebfdbb034460892887c09100eaa3 # v2.5.0
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # uv-managed Python instead of actions/setup-python: on the bare slim
       # image setup-python downloads + copies a toolcache Python (~21s); uv
       # fetches a standalone build in ~2s. The venv lives in runner.temp, NOT
@@ -254,7 +256,10 @@ jobs:
       matrix:
         env: ${{ fromJSON(inputs.envs) }}
     uses: ./.github/workflows/ansible-run.yml
-    secrets: inherit
+    secrets:
+      VECTOR_SIEM_BASIC_AUTH_USER: ${{ secrets.VECTOR_SIEM_BASIC_AUTH_USER }}
+      VECTOR_SIEM_BASIC_AUTH_PASSWORD: ${{ secrets.VECTOR_SIEM_BASIC_AUTH_PASSWORD }}
+      PROXMOX_MONITORING_PASSWORD: ${{ secrets.PROXMOX_MONITORING_PASSWORD }}
     with:
       playbook: ${{ inputs.playbook }}
       inventory: ${{ inputs.inventory }}
@@ -306,12 +311,14 @@ jobs:
           path: logs
       - name: Upsert plan-diff comment
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          COMMENT_MAX_CHARS: ${{ inputs.comment_max_chars }}
         with:
           script: |
             const fs = require('fs');
             const path = require('path');
             const MARKER = '<!-- ansible-plan-diff -->';
-            const MAX_PER_ENV = parseInt('${{ inputs.comment_max_chars }}', 10) || 4000;
+            const MAX_PER_ENV = parseInt(process.env.COMMENT_MAX_CHARS, 10) || 4000;
             const logsDir = 'logs';
 
             const stripAnsi = (s) => s.replace(/\x1b\[[0-9;]*m/g, '');

@@ -139,8 +139,9 @@ order.
 Caller keeps the trigger (`paths: terraform/**` +
 `.github/workflows/terraform-*.yml`), `concurrency:
 terraform-pr-<PR#> / cancel-in-progress: true`, `permissions: contents:
-read + id-token: write + pull-requests: write`, and `secrets: inherit` on
-the uses-job; passes `envs` (JSON array). Caller-level permissions CAP the
+read + id-token: write + pull-requests: write`, and no `secrets:` on the
+uses-job (terraform-run reads no caller secret: Vault through OIDC); passes
+`envs` (JSON array). Caller-level permissions CAP the
 called workflow's token — ansible-phase evidence: dropping
 `pull-requests: write` at the caller caps the central comment job → 403 on
 the sticky comment.
