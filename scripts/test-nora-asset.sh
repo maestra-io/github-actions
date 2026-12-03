@@ -23,7 +23,8 @@ tar -czf "$root/t.tar.gz" -C "$root/src" d/tool
 sum() { sha256sum "$1" | cut -d' ' -f1; }
 run() { # body path sha256 bin member
   rm -rf "$root/tmp"; mkdir "$root/tmp"; : > "$root/out"; : > "$root/path"
-  PATH="$root/bin:$PATH" BODY="$1" ASSET_PATH=$2 ASSET_SHA256=$3 ASSET_BIN=$4 ASSET_MEMBER=$5 ASSET_FILE="${ASSET_AT:-}" \
+  # stub nora: the runner's real cache bucket (fetch-pinned.sh) stays out of it
+  env -u RUNS_ON_S3_BUCKET_CACHE PATH="$root/bin:$PATH" BODY="$1" ASSET_PATH="$2" ASSET_SHA256="$3" ASSET_BIN="$4" ASSET_MEMBER="$5" ASSET_FILE="${ASSET_AT:-}" \
   RUNNER_TEMP="$root/tmp" GITHUB_OUTPUT="$root/out" GITHUB_PATH="$root/path" \
   ACTIONS_ID_TOKEN_REQUEST_URL='https://idtok.example/x?api-version=2.0' ACTIONS_ID_TOKEN_REQUEST_TOKEN=req \
   bash "$here/../nora-asset/nora-asset.sh" > "$root/log" 2>&1

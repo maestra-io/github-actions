@@ -44,7 +44,9 @@
 #
 # The binaries come from GitHub Releases through nora (packages.maestra.io/github/, release
 # age and first-seen quarantine), authenticated by the job's OIDC token and pinned by
-# sha256: bump the version and its sha256 together (the release's asset digest).
+# sha256: bump the version and its sha256 together (the release's asset digest). Each pin is
+# pulled through nora once for the whole runner stack: security-scan/fetch-pinned.sh keeps it in
+# the stack's S3 cache bucket under its sha256 and uses a copy only when it is the pin.
 #
 # Usage, .github/workflows/security-scan.yml in the repo (PR mode on every PR, full by hand):
 #   name: security-scan
@@ -102,13 +104,10 @@ jobs:
         id: install
         run: |
           set -euo pipefail
-          oidc="$(curl -fsS -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
-            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=packages.maestra.io" | jq -r .value)"
-          echo "::add-mask::${oidc}"
           tgz="$RUNNER_TEMP/gitleaks.tar.gz"
-          printf 'user = "oidc:%s"\n' "$oidc" | curl -sfL --retry 5 --retry-delay 5 --retry-all-errors -K - -o "$tgz" \
-            "https://packages.maestra.io/github/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
-          echo "${GITLEAKS_SHA256}  ${tgz}" | sha256sum -c -
+          bash .github-actions/security-scan/fetch-pinned.sh \
+            "https://packages.maestra.io/github/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+            "$GITLEAKS_SHA256" "$tgz"
           tar -xzf "$tgz" -C "$RUNNER_TEMP" gitleaks
           # The config and the report script leave the tree, or `gitleaks dir` would scan them too.
           mv .github-actions/gitleaks/gitleaks.toml "$RUNNER_TEMP/gitleaks.toml"
@@ -195,15 +194,6 @@ jobs:
             nora-session
             security-scan
           persist-credentials: false
-      # The pinned tarball is cached next to the runners (RunsOn Magic Cache, S3 in eu-central-1)
-      # instead of crossing to nora on us-iota for every scan (issues-maestra#1649): a cached
-      # tarball is used only with the pinned sha256.
-      - id: bin-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/scan-bin
-          key: scan-bin-trivy-${{ env.TRIVY_VERSION }}-${{ env.TRIVY_SHA256 }}-${{ github.run_id }}
-          restore-keys: scan-bin-trivy-${{ env.TRIVY_VERSION }}-${{ env.TRIVY_SHA256 }}
       - name: Install trivy
         id: install
         run: |
@@ -220,20 +210,6 @@ jobs:
           rm -rf .github-actions
           echo "version=$TRIVY_VERSION" >> "$GITHUB_OUTPUT"
           echo "started=$(date -u +%FT%TZ)" >> "$GITHUB_OUTPUT"
-      # The cache bucket drops an entry 10 days after it was written, used or not: the saved key
-      # ends in a 5-day counter, so a binary restored under an older one is saved again from here.
-      - id: bin-key
-        env:
-          KEY: scan-bin-trivy-${{ env.TRIVY_VERSION }}-${{ env.TRIVY_SHA256 }}-
-          MATCHED: ${{ steps.bin-cache.outputs.cache-matched-key }}
-        run: |
-          key="$KEY$(( $(date +%s) / 432000 ))"
-          [ "$key" = "$MATCHED" ] || echo "key=$key" >> "$GITHUB_OUTPUT"
-      - if: ${{ steps.bin-key.outputs.key != '' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/scan-bin
-          key: ${{ steps.bin-key.outputs.key }}
       # The vulnerability DB (and the Java DB for a tree with a JAR) through nora once per DB build
       # for the whole runner stack, not once per job: the blob nora's manifest names right now,
       # from the stack's S3 cache bucket under its sha256 when it is there and is that sha256,
@@ -309,12 +285,6 @@ jobs:
           path: .github-actions
           sparse-checkout: security-scan
           persist-credentials: false
-      - id: bin-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/scan-bin
-          key: scan-bin-opengrep-${{ env.OPENGREP_VERSION }}-${{ env.OPENGREP_SHA256 }}-${{ github.run_id }}
-          restore-keys: scan-bin-opengrep-${{ env.OPENGREP_VERSION }}-${{ env.OPENGREP_SHA256 }}
       - name: Install opengrep, select the security rules
         id: install
         run: |
@@ -340,20 +310,6 @@ jobs:
           # One rule file per directory (load time), a unique id for every rule (opengrep
           # runs one rule per id): security-scan/rules-bundle.py.
           python3 "$RUNNER_TEMP/rules-bundle.py" . "$RUNNER_TEMP/semgrep-rules-bundle"
-      # The cache bucket drops an entry 10 days after it was written, used or not: the saved key
-      # ends in a 5-day counter, so a binary restored under an older one is saved again from here.
-      - id: bin-key
-        env:
-          KEY: scan-bin-opengrep-${{ env.OPENGREP_VERSION }}-${{ env.OPENGREP_SHA256 }}-
-          MATCHED: ${{ steps.bin-cache.outputs.cache-matched-key }}
-        run: |
-          key="$KEY$(( $(date +%s) / 432000 ))"
-          [ "$key" = "$MATCHED" ] || echo "key=$key" >> "$GITHUB_OUTPUT"
-      - if: ${{ steps.bin-key.outputs.key != '' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/scan-bin
-          key: ${{ steps.bin-key.outputs.key }}
       - name: opengrep scan (ERROR) of the PR's changes, base matches dropped (PR mode)
         if: ${{ github.event_name == 'pull_request' }}
         run: OPENGREP="$RUNNER_TEMP/opengrep" OPENGREP_RULES="$RUNNER_TEMP/semgrep-rules-bundle" bash "$RUNNER_TEMP/pr-scan.sh" opengrep

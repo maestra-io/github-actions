@@ -703,7 +703,9 @@ checks the caller's `sha256`. Replaces `curl https://github.com/…/releases/dow
 ```
 
 `latest/download` is not served: pin a version. A shell script with no action step uses
-`security-scan/fetch-pinned.sh <url> <sha256> <file>`.
+`security-scan/fetch-pinned.sh <url> <sha256> <file>`: on RunsOn it keeps the file in the stack's
+S3 cache bucket under its sha256 (a copy is used only when it is the pin), so each pin crosses nora
+once per stack.
 
 ## Python packages through nora (`uv-nora`)
 
