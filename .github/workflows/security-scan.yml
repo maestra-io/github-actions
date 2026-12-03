@@ -175,6 +175,10 @@ jobs:
       TRIVY_VERSION: "0.75.0"
       TRIVY_SHA256: c6e65abddb348e25f10549df887045629cf28cc72453cd1c63acb717316b3f3f
       TRIVY_DISABLE_VEX_NOTICE: "true"
+      # trivy's --timeout (5m) also bounds its own DB download: on 03.12.2026 a busy nora made
+      # 12 scans fail with "context deadline exceeded". 0.75.0 has no download timeout or retry
+      # flag; trivy-db-cache.sh pulls the DB with retries first, trivy's download is the fallback.
+      TRIVY_TIMEOUT: 10m
     steps:
       - uses: runs-on/action@17b59092eb37ebfdbb034460892887c09100eaa3 # v2.5.0
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -191,9 +195,9 @@ jobs:
             nora-session
             security-scan
           persist-credentials: false
-      # The pinned tarball and the vulnerability DB are cached next to the runners (RunsOn Magic
-      # Cache, S3 in eu-central-1) instead of crossing to nora on us-iota for every scan
-      # (issues-maestra#1649): a cached tarball is used only with the pinned sha256.
+      # The pinned tarball is cached next to the runners (RunsOn Magic Cache, S3 in eu-central-1)
+      # instead of crossing to nora on us-iota for every scan (issues-maestra#1649): a cached
+      # tarball is used only with the pinned sha256.
       - id: bin-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -212,7 +216,7 @@ jobs:
           # The DBs come through nora too (not ghcr / mirror.gcr directly).
           bash .github-actions/security-scan/trivy-nora-env.sh "$RUNNER_TEMP/trivy-docker"
           echo "TRIVY_CACHE_DIR=$RUNNER_TEMP/trivy-cache" >> "$GITHUB_ENV"
-          mv .github-actions/security-scan/{report.py,pr-scan.sh,pr-diff.py} "$RUNNER_TEMP/"
+          mv .github-actions/security-scan/{report.py,pr-scan.sh,pr-diff.py,trivy-db-cache.sh} "$RUNNER_TEMP/"
           rm -rf .github-actions
           echo "version=$TRIVY_VERSION" >> "$GITHUB_OUTPUT"
           echo "started=$(date -u +%FT%TZ)" >> "$GITHUB_OUTPUT"
@@ -230,25 +234,13 @@ jobs:
         with:
           path: ${{ runner.temp }}/scan-bin
           key: ${{ steps.bin-key.outputs.key }}
-      # The DB is keyed by the digest nora serves for the tag right now, so a restored DB is the
-      # one this scan would download (trivy then skips the download until the DB's NextUpdate);
-      # a new upstream build is a new key. No digest: no cache, trivy downloads as before.
-      - name: trivy DB digest
-        id: db
-        run: |
-          d=$(docker buildx imagetools inspect "$TRIVY_DB_REPOSITORY" --format '{{json .Manifest}}' | jq -r .digest) || d=
-          if [[ "$d" == sha256:* ]]; then
-            echo "key=trivy-db-2-${d#sha256:}" >> "$GITHUB_OUTPUT"
-            echo "trivy DB $TRIVY_DB_REPOSITORY = $d"
-          else
-            echo "::warning::no digest for $TRIVY_DB_REPOSITORY: the DB is not cached in this job"
-          fi
-      - id: db-cache
-        if: ${{ steps.db.outputs.key != '' }}
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/trivy-cache/db
-          key: ${{ steps.db.outputs.key }}
+      # The vulnerability DB (and the Java DB for a tree with a JAR) through nora once per DB build
+      # for the whole runner stack, not once per job: the blob nora's manifest names right now,
+      # from the stack's S3 cache bucket under its sha256 when it is there and is that sha256,
+      # else from nora and saved there. A new upstream build is a new digest; any failure leaves
+      # the DB to trivy's own download from nora, as before (security-scan/trivy-db-cache.sh).
+      - name: trivy DBs
+        run: bash "$RUNNER_TEMP/trivy-db-cache.sh"
       # One scan: the JSON goes to a file, the table to the log (trivy convert), exit code as before.
       - name: trivy fs, findings not on the base (PR mode)
         if: ${{ github.event_name == 'pull_request' }}
@@ -263,15 +255,6 @@ jobs:
             "$RUNNER_TEMP/trivy" convert --format table "$RUNNER_TEMP/trivy.raw.json" || echo "::warning::trivy convert failed"
           fi
           exit "$rc"
-      - name: trivy DB downloaded
-        id: db-new
-        if: ${{ !cancelled() && steps.db.outputs.key != '' && steps.db-cache.outputs.cache-hit != 'true' }}
-        run: if [ -s "$TRIVY_CACHE_DIR/db/trivy.db" ]; then echo "save=true" >> "$GITHUB_OUTPUT"; fi
-      - if: ${{ !cancelled() && steps.db-new.outputs.save == 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/trivy-cache/db
-          key: ${{ steps.db.outputs.key }}
       # A report that cannot be written leaves the job's result to the scan; SOC shows the
       # missing report as "scan not reporting".
       - name: Report

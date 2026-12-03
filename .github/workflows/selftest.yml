@@ -181,6 +181,8 @@ jobs:
         run: bash scripts/test-security-scan-trivy-nora-env.sh
       - name: security-scan pinned scanner fetch, runner cache hit / poisoned copy refetched (stub curl)
         run: bash scripts/test-security-scan-fetch-pinned.sh
+      - name: security-scan trivy DBs once per digest, poisoned / tampered / new digest, nora fallback (stub curl, aws)
+        run: bash scripts/test-security-scan-trivy-db-cache.sh
       - name: security-scan reports (field allowlist, hashes, raw-secret check)
         run: python3 security-scan/report.py --self-test
 
