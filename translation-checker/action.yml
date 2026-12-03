@@ -35,7 +35,7 @@ runs:
         allowCyrillicSymbolsInCSharpComments: ${{ inputs.allowCyrillicSymbolsInCSharpComments }}
         allowOldFormatTranslationFiles: ${{ inputs.allowOldFormatTranslationFiles }}
         requireDivisionAgnosticTranslations: ${{ inputs.requireDivisionAgnosticTranslations }}
-        IMAGE: 515260921971.dkr.ecr.us-west-2.amazonaws.com/translation-checker-gha:1.1.1@sha256:22eb2b8eee26ca1027878b15407d0e89ff4d8232ed03be519bd69d5739f7b5ca
+        IMAGE: 515260921971.dkr.ecr.us-west-2.amazonaws.com/translation-checker-gha:1.1.5@sha256:edaef1b9039bed827696af47f18c27a83de3ad0db160edbc51c6a12ad50c88bd
       run: |
         set -euo pipefail
         registry="${IMAGE%%/*}"
