@@ -126,6 +126,9 @@ runs:
       with:
         ref: ${{ inputs.ref || steps.ver.outputs.version }}
         fetch-depth: 1
+        # Nothing after it talks to the git remote (flux push takes --source/--revision as
+        # strings), and in every caller the bake is the job's last step.
+        persist-credentials: false
 
     # ── Teleport workload-identity → AWS STS → ECR ────────────────────────
     - name: get teleport version
