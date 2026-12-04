@@ -1,0 +1,8 @@
+{
+  "name": "mcf-http-server",
+  "private": true,
+  "description": "The static server mcf-build.yml's functional job serves the built MCF with (npm ci from this lockfile, through nora).",
+  "dependencies": {
+    "http-server": "14.1.1"
+  }
+}

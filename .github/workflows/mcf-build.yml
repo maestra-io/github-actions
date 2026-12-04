@@ -2093,8 +2093,6 @@ jobs:
     permissions:
       contents: read
       id-token: write # nora OIDC token, test-results-ingest
-    env:
-      HTTP_SERVER: http-server@14.1.1
     steps:
       - uses: runs-on/action@17b59092eb37ebfdbb034460892887c09100eaa3 # v2.5.0
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -2275,13 +2273,28 @@ jobs:
           path: ${{ runner.temp }}/playwright-image
           key: ${{ steps.playwright-pack.outputs.key }}
       # <<< playwright-cache save
+      # http-server and its 47 dependencies are locked in mcf-http-server/ of THIS repo, read at the
+      # commit this workflow runs from (job.workflow_sha), so a caller pinned to a tag gets that tag's
+      # lockfile. The checkout is removed before anything of the caller's runs.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: maestra-io/github-actions
+          ref: ${{ job.workflow_sha }}
+          path: .mcf-http-server
+          sparse-checkout: mcf-http-server
+          persist-credentials: false
+      - id: server-lock
+        run: |
+          src="$RUNNER_TEMP/mcf-http-server"; rm -rf "$src"
+          mv .mcf-http-server/mcf-http-server "$src"; rm -rf .mcf-http-server
+          echo "hash=$(sha256sum "$src/package-lock.json" | cut -c1-16)" >> "$GITHUB_OUTPUT"
       # A nora install costs ~25 s per job: 48 packages, none of them used by the build or the tests.
       - id: server-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/mcf-http-server
-          key: mcf-${{ env.HTTP_SERVER }}-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
-          restore-keys: mcf-${{ env.HTTP_SERVER }}-${{ runner.os }}-${{ runner.arch }}
+          key: mcf-http-server-${{ steps.server-lock.outputs.hash }}-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
+          restore-keys: mcf-http-server-${{ steps.server-lock.outputs.hash }}-${{ runner.os }}-${{ runner.arch }}
       - name: mint packages token
         id: token
         if: ${{ steps.server-cache.outputs.cache-matched-key == '' }}
@@ -2305,12 +2318,13 @@ jobs:
             echo "//${registry#https://}:_authToken=\${NPM_TOKEN}"
           } > "$RUNNER_TEMP/npmrc"
           srv="$HOME/.cache/mcf-http-server"; mkdir -p "$srv"; cd "$srv"
-          NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/npmrc" npm install --prefix "$srv" --no-save --no-audit --no-fund "$HTTP_SERVER"
+          cp "$RUNNER_TEMP/mcf-http-server/package.json" "$RUNNER_TEMP/mcf-http-server/package-lock.json" .
+          NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/npmrc" npm ci --prefix "$srv" --no-audit --no-fund
       # The cache bucket drops an entry 10 days after it was written, used or not: the saved key
       # ends in a 5-day counter, and an entry restored under an older one is saved again.
       - id: server-cache-key
         env:
-          KEY: mcf-${{ env.HTTP_SERVER }}-${{ runner.os }}-${{ runner.arch }}-
+          KEY: mcf-http-server-${{ steps.server-lock.outputs.hash }}-${{ runner.os }}-${{ runner.arch }}-
           MATCHED: ${{ steps.server-cache.outputs.cache-matched-key }}
           PROBE: ~/.cache/mcf-http-server
         run: |
