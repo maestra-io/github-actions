@@ -55,6 +55,7 @@ on:
       - "gitleaks/**"
       - ".github/workflows/security-scan.yml"
       - "security-scan/**"
+      - "create-github-release/**"
 
 permissions:
   contents: read
@@ -238,6 +239,8 @@ jobs:
         run: bash scripts/test-mcf-build-ecr-release-check.sh
       - name: github-release-create (403 after main moved with a workflow change; workflow copies)
         run: bash scripts/test-github-release-create.sh
+      - name: create-github-release action (gh calls of softprops v0.1.15, stub gh)
+        run: bash scripts/test-create-github-release.sh
       - name: sign-image status, background SBOM, cosign pin, no syft auth env, SBOM from a local OCI archive (stub cosign/curl/docker/aws)
         run: bash scripts/test-sign-image.sh
 

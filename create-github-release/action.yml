@@ -83,15 +83,41 @@ runs:
       run: |
         echo "first-built-on=<p>First built on $(date '+%Y-%m-%d %H:%M:%S') </p>" >> "$GITHUB_OUTPUT"
 
+    # The runner's gh instead of softprops/action-gh-release@v0.1.15 (zizmor superfluous-actions),
+    # the same API calls (read off its source at that sha): release "Release <n>" of tag <n> (a new
+    # tag is created on the default branch: no target is sent), published, prerelease only for
+    # prerelease=true, the body the action got (the changelog plus the newline of its `|` block).
+    # A tag that already has a release, or a create that lost a race to one, gets it updated
+    # (title, notes, draft=false, prerelease). `url` is the release page (html_url), as before.
     - name: "Create GitHub Release"
       id: create_release
-      uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v0.1.15
+      shell: bash
       env:
-        GITHUB_TOKEN: ${{ github.token }}
-      with:
-        tag_name: "${{ inputs.release-number != 'empty' && inputs.release-number || steps.release-number.outputs.release-number }}"
-        name: "Release ${{ inputs.release-number != 'empty' && inputs.release-number || steps.release-number.outputs.release-number }}"
-        body: |
-          ${{ steps.clean-changelog.outputs.changelog }}
-        draft: false
-        prerelease: ${{ inputs.prerelease }}
+        GH_TOKEN: ${{ github.token }}
+        TAG: ${{ inputs.release-number != 'empty' && inputs.release-number || steps.release-number.outputs.release-number }}
+        PRERELEASE: ${{ inputs.prerelease }}
+        BODY: ${{ steps.clean-changelog.outputs.changelog }}
+      run: |
+        # >>> create-release (scripts/test-create-github-release.sh runs this block)
+        set -euo pipefail
+        notes="$RUNNER_TEMP/create-github-release-notes.md"
+        printf '%s\n' "$BODY" > "$notes"
+        # the action: prerelease = (input == "true"), left out when the input is empty
+        pre=(); [ -z "$PRERELEASE" ] || { [ "$PRERELEASE" = true ] && pre=(--prerelease=true) || pre=(--prerelease=false); }
+        exists() { gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; }
+        edit() {
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Release $TAG" --notes-file "$notes" \
+            --draft=false "${pre[@]}" > /dev/null
+        }
+        if exists; then
+          edit
+        elif ! gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Release $TAG" --notes-file "$notes" \
+            "${pre[@]}" > /dev/null; then
+          exists || exit 1
+          echo "::warning::release $TAG appeared while it was being created: updated it instead"
+          edit
+        fi
+        url=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url --jq .url)
+        echo "url=$url" >> "$GITHUB_OUTPUT"
+        echo "release: $url"
+        # <<< create-release
