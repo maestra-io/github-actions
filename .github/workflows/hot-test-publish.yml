@@ -188,7 +188,7 @@ on:
         default: github-actions-hot-test-static-publish
       builder-image:
         type: string
-        default: 515260921971.dkr.ecr.us-west-2.amazonaws.com/frontend-entry-static-builder:1.1.13
+        default: 515260921971.dkr.ecr.us-west-2.amazonaws.com/frontend-entry-static-builder:1.1.94
     outputs:
       url:
         value: ${{ jobs.publish.outputs.url }}
