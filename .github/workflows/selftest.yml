@@ -21,6 +21,7 @@ on:
       - ".github/workflows/frontend-codegen.yml"
       - ".github/workflows/hot-test-publish.yml"
       - ".github/workflows/mcf-build.yml"
+      - "mcf-http-server/**"
       - ".github/workflows/npm-package-publish.yml"
       - ".github/workflows/nuget-package-publish.yml"
       - ".github/workflows/python-package-publish.yml"

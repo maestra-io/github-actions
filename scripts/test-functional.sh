@@ -62,11 +62,18 @@ if grep -nE '^ +path: node_modules$' "$wf"; then echo "FAIL a root cache step li
 if grep -nF 'npx --no playwright --version' "$wf"; then echo "FAIL npx eats --version: the browser key gets npm's version"; exit 1; fi
 grep -qF "v=\$(node -p \"require('@playwright/test/package.json').version\" || true)" "$wf" \
   || { echo "FAIL the Playwright image tag does not read @playwright/test/package.json"; exit 1; }
-# Both http-server steps read one version: a bump must not leave the cache key behind.
-eq "$(grep -cF 'http-server@' "$wf")" "$(grep -cE '^ +(HTTP_SERVER: http-server@|#.*http-server@)' "$wf")" "http-server version only in the job env"
+# http-server comes from the lockfile in mcf-http-server/ (zizmor adhoc-packages), never by name,
+# and its cache key carries the lockfile's hash, so a bump of the lockfile is a new entry.
+if grep -nE 'npm (install|i) .*http-server|http-server@' "$wf"; then echo "FAIL http-server installed by name, outside its lockfile"; exit 1; fi
+grep -qF 'npm ci --prefix "$srv"' "$wf" || { echo "FAIL http-server is not installed with npm ci"; exit 1; }
 # shellcheck disable=SC2016 # the expression is matched literally
-grep -qF 'key: mcf-${{ env.HTTP_SERVER }}-${{ runner.os }}-${{ runner.arch }}' "$wf" \
-  || { echo "FAIL the http-server cache key does not carry its version"; exit 1; }
+eq "$(grep -cF 'mcf-http-server-${{ steps.server-lock.outputs.hash }}-${{ runner.os }}-${{ runner.arch }}' "$wf")" "3" "the http-server cache keys (restore, restore-keys, save) carry the lockfile hash"
+# shellcheck disable=SC2016 # the expression is matched literally
+grep -qF 'ref: ${{ job.workflow_sha }}' "$wf" || { echo "FAIL the lockfile is not read at the workflow's own commit"; exit 1; }
+jq -e '.packages["node_modules/http-server"].version == "14.1.1"' "$here/../mcf-http-server/package-lock.json" > /dev/null \
+  || { echo "FAIL mcf-http-server/package-lock.json does not lock http-server 14.1.1"; exit 1; }
+if jq -r '.packages[].resolved // empty' "$here/../mcf-http-server/package-lock.json" | grep -v '^https://packages\.maestra\.io/npm/'; then
+  echo "FAIL a mcf-http-server/package-lock.json tarball does not come from nora"; exit 1; fi
 functional_job=$(awk '/^  functional:$/ { on = 1; next } on && /^  [a-z]/ { exit } on' "$wf")
 eq "$(grep -cF "if: \${{ steps.server-cache.outputs.cache-matched-key == '' }}" <<<"$functional_job")" "2" "token and install run only on an http-server cache miss"
 eq "$(grep -cF "if: \${{ steps.server-cache-key.outputs.key != '' }}" <<<"$functional_job")" "1" "http-server is saved on a miss or under an older 5-day counter"
