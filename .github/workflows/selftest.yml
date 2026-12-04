@@ -340,6 +340,11 @@ jobs:
       - name: no-hosts guard (ansible-run.yml)
         run: bash ansible/tests/test-no-hosts-guard.sh
 
+      # extra_run_args is split as data: same argv as every consumer value got
+      # before, and no `$VAR`, `$(...)` or glob in it is ever expanded.
+      - name: extra_run_args split (ansible-run.yml)
+        run: bash ansible/tests/test-extra-run-args.sh
+
       # Opt-in: a re-run of an old caller run must not apply its older commit.
       - name: refuse-ancestor gate (ansible-run.yml)
         run: bash ansible/tests/test-refuse-ancestor.sh

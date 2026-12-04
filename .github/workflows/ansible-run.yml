@@ -257,7 +257,7 @@ on:
         type: string
         default: ""
       extra_run_args:
-        description: "Extra args appended to ansible-playbook (e.g. -e vault_consul_template_token=... for haproxy CDP)."
+        description: "Extra args appended to ansible-playbook: whitespace-separated plain tokens (e.g. -e key=value); no shell expansion, quoting or globbing."
         required: false
         type: string
         default: ""
@@ -1148,8 +1148,7 @@ jobs:
           PLAYBOOK_INPUT: ${{ inputs.playbook }}
           CHECK_MODE_INPUT: ${{ inputs.check_mode }}
           NO_HOSTS_FAIL_INPUT: ${{ inputs.no_hosts_fail_on_apply }}
-        # extra_run_args is a shell fragment by contract (see the COMMON+= comment below)
-        # nosemgrep: run-shell-injection
+          EXTRA_RUN_ARGS_INPUT: ${{ inputs.extra_run_args }}
         run: |
           set -uo pipefail
 
@@ -1205,17 +1204,16 @@ jobs:
           COMMON=(-i "$INVENTORY_INPUT" --limit "$LIMIT")
           [ -n "$TAGS_INPUT" ] && COMMON+=(--tags "$TAGS_INPUT")
           [ -n "$VERB" ] && COMMON+=("$VERB")
-          # `extra_run_args` is the ONE input that stays a template interpolation, on
-          # purpose: its contract is a fragment of SHELL, not a value. haproxy-maestra
-          # passes `-e vault_consul_template_token=$CONSUL_TEMPLATE_VAULT_TOKEN`, which
-          # only works because bash expands the pasted text — through `env:` it would
-          # reach ansible as the literal string and consul-template would render certs
-          # with a garbage token on a traffic-serving farm. It is not caller free text
-          # either: every consumer builds it from a boolean or from a validated
-          # generator (haproxy-maestra .github/scripts/otel-track-override.py), never
-          # from a raw dispatch field. Narrowing it is a contract change for the
-          # consumers, not a pin-PR edit.
-          COMMON+=(${{ inputs.extra_run_args }})
+          # `extra_run_args` is a whitespace-separated list of plain tokens
+          # (`-e key=value ...`), split here WITHOUT shell parsing: no `$VAR`,
+          # `$(...)`, quotes or globs are expanded. Every consumer value (04.12.2026)
+          # is such a list, so ansible gets the same argv as when the text was pasted
+          # into the script. A secret never goes here: export it with `extra_env` and
+          # read it in the play (`lookup('env', ...)`).
+          # >>> extra-run-args (ansible/tests/test-extra-run-args.sh runs this block)
+          read -r -d '' -a EXTRA_ARGS <<< "$EXTRA_RUN_ARGS_INPUT" || true
+          COMMON+=("${EXTRA_ARGS[@]}")
+          # <<< extra-run-args
 
           # no-hosts pre-flight guard
           # >>> no-hosts-guard (ansible/tests/test-no-hosts-guard.sh runs this block)
