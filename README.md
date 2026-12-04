@@ -1065,8 +1065,10 @@ workflows build such a Dockerfile without the layer cache.
 
 A copy of `mindbox-cloud/github-actions/create-github-release` with the same inputs and
 outputs. Every inner action is SHA-pinned, because the org SHA-pinning policy also checks the
-`uses:` lines inside a composite. One change from upstream: the changelog goes into the shell
-through `env:`, not by interpolation. Swap the upstream reference for this one:
+`uses:` lines inside a composite. Changes from upstream: the changelog goes into the shell
+through `env:`, not by interpolation, and the release is created (or updated on a re-run) with
+the runner's `gh` instead of `softprops/action-gh-release`, the same API calls. Swap the
+upstream reference for this one:
 
 ```yaml
 - uses: maestra-io/github-actions/create-github-release@<40-hex sha> # v1.48.0
