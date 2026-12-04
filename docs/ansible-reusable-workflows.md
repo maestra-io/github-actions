@@ -62,7 +62,7 @@ A repo without a `uv.lock` fails the install step: there is no PyPI path
 | `proxmox_engine_vault_app` | string | on `pull_request` with `mint_proxmox_token` | `""` | Teleport app of the cluster Vault (`vault-omicron`, `vault-omega`) whose proxmox engine mints the check's token: role `ci-plan`, read as jwt-github role `pve-ci-plan-<repo>-github-ci` |
 | `extra_env` | string (multiline) | no | `""` | extra `KEY=VALUE` lines injected into the Execute env |
 | `aws_workload_identity` | string | no | `""` | `name=<workload-identity> role_arn=<arn>` — mints a Teleport workload-identity JWT **on the runner** and exports `AWS_WEB_IDENTITY_TOKEN_FILE` / `AWS_ROLE_ARN` into the Execute env, so a play calls AWS as the CI principal instead of every target host needing its own AWS identity. Empty skips the step. Fails the job if no JWT is produced. |
-| `extra_run_args` | string | no | `""` | extra `ansible-playbook` args (e.g. `-e vault_consul_template_token=…`) |
+| `extra_run_args` | string | no | `""` | extra `ansible-playbook` args: whitespace-separated plain tokens (`-e key=value …`), split without shell expansion (no `$VAR`, quotes or globs) |
 | `gh_environment` | string | no | `""` | GitHub Environment approval gate; empty → ungated |
 | `artifact_name` | string | no | derived | plan/apply log artifact name (`ansible-check-<r>-<e>-<s><suffix>`) |
 | `teleport_join_token` | string | no | `github-actions-infra-deploy` | teleport join token |
@@ -171,11 +171,8 @@ Every caller is `uses: maestra-io/github-actions/.github/workflows/<x>.yml@<sha>
 - `use_mitogen=true`, `vault_mode=public`, `vault_role=haproxy-maestra-github-ci`,
   `playbook=playbooks/haproxy.yml`. The `role` input (`haproxy_public|private|api|cdp`)
   becomes `inventory_group_suffix=_${role}`.
-- **consul-template token**: CDP+apply+`contains(tags,'consul-template')` only. The caller
-  passes `vault_secrets` = `github/data/common/VAULT_CONSUL_TEMPLATE_TOKEN_AZURE_PRODUCTION field
-  | CONSUL_TEMPLATE_VAULT_TOKEN` **and** `extra_run_args: -e vault_consul_template_token=…`
-  ONLY for the CDP row (other rows pass empty). `cdp-deploy.yml` stays a separate
-  dispatch-only canary caller.
+- **consul-template token**: retired (haproxy-maestra #630/#636: consul-template reads
+  omega-vault with a per-host approle token; the EU CDP farms are gone). No caller passes it.
 - `GH_TOKEN` for the `gh release download` of the haproxy-otel `.deb` is provided via
   `extra_env: GH_TOKEN=${{ github.token }}` (or a job-level env in the caller).
 
@@ -190,11 +187,10 @@ Every caller is `uses: maestra-io/github-actions/.github/workflows/<x>.yml@<sha>
    repos. Chosen over a divergent `ansible-run-proxmox.yml` fork so there's ONE runner; the step
    is cleanly scoped by the boolean and touches nothing when off.
 
-2. **haproxy consul-template token** — this one IS a Vault fetch, so it needs **no special step**:
-   the caller puts the single KV line in `vault_secrets` and threads the value into the run via
-   `extra_run_args: -e vault_consul_template_token=…`, both supplied only for the CDP matrix row
-   (role-conditional + tags-conditional + apply-only gating lives in the caller's matrix, not the
-   generic workflow).
+2. **haproxy consul-template token** — retired (see haproxy-maestra above). A secret a play needs
+   is a Vault fetch with **no special step**: the caller puts the KV line in `vault_secrets` and
+   the play reads the exported env var (`lookup('env', ...)`). It never goes through
+   `extra_run_args`, which is split without shell expansion.
 
 3. **mssql / ad Vault-tunnel mode** — folded into `ansible-run.yml` via `vault_mode=tunnel` +
    `teleport_app` + `vault_addr`. A `Start Vault tunnel` step (tbot v2 application-tunnel →
@@ -219,13 +215,10 @@ Every caller is `uses: maestra-io/github-actions/.github/workflows/<x>.yml@<sha>
 - **`no_hosts_fail_on_apply=true` is REQUIRED on every mssql/AD apply leg** (deploy + manual
   apply). Their empty-group condition is an error on apply (host lost from static inventory),
   only a skip on check.
-- **haproxy consul-template fetch is caller-gated to non-check CDP runs only**: the CDP apply
-  row passes `vault_secrets` = the `VAULT_CONSUL_TEMPLATE_TOKEN_AZURE_PRODUCTION | CONSUL_TEMPLATE_VAULT_TOKEN`
-  line AND `extra_run_args` = the **literal string**
-  `-e vault_consul_template_token=$CONSUL_TEMPLATE_VAULT_TOKEN`
-  (single-quoted in YAML; the runner's Execute shell expands it AFTER vault-action exported the
-  env var — do NOT try to interpolate it in workflow expressions). Check-mode CDP rows and all
-  non-CDP rows pass **empty `vault_secrets`** (and no extra_run_args).
+- **`extra_run_args` is data, not shell**: the Execute step splits it on whitespace with
+  `read -a`, so `$VAR`, `$(…)`, quotes and globs reach ansible literally. Pass plain
+  `-e key=value` tokens only; a value built from a secret goes through `vault_secrets` /
+  `extra_env` and `lookup('env', ...)` in the play.
 - **hyperv**: set `requirements_galaxy` to its real manifest path (or commit one — the repo has
   none today), and resolve its inventory divergence BEFORE migrating: the teleport dynamic
   inventory script is **not committed** in hyperv-maestra, so either commit it or pass
