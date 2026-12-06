@@ -255,7 +255,7 @@ jobs:
       fail-fast: false
       matrix:
         env: ${{ fromJSON(inputs.envs) }}
-    uses: ./.github/workflows/ansible-run.yml
+    uses: $/.github/workflows/ansible-run.yml
     secrets:
       VECTOR_SIEM_BASIC_AUTH_USER: ${{ secrets.VECTOR_SIEM_BASIC_AUTH_USER }}
       VECTOR_SIEM_BASIC_AUTH_PASSWORD: ${{ secrets.VECTOR_SIEM_BASIC_AUTH_PASSWORD }}
