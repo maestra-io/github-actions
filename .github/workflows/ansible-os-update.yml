@@ -384,7 +384,7 @@ jobs:
     #     still true. Skipping this job also returns ~2.7 min to a mode whose
     #     acceptance criterion is a <=10 min per-host cycle (issues-maestra#1373).
     if: ${{ inputs.mode != 'undrain-only' && inputs.mode != 'stage' && inputs.mode != 'binary-update' }}
-    uses: ./.github/workflows/ansible-run.yml
+    uses: $/.github/workflows/ansible-run.yml
     secrets:
       VECTOR_SIEM_BASIC_AUTH_USER: ${{ secrets.VECTOR_SIEM_BASIC_AUTH_USER }}
       VECTOR_SIEM_BASIC_AUTH_PASSWORD: ${{ secrets.VECTOR_SIEM_BASIC_AUTH_PASSWORD }}
@@ -446,7 +446,7 @@ jobs:
         host: ${{ fromJSON(needs.enumerate.outputs.hosts) }}
       max-parallel: 1
       fail-fast: true
-    uses: ./.github/workflows/ansible-run.yml
+    uses: $/.github/workflows/ansible-run.yml
     secrets:
       VECTOR_SIEM_BASIC_AUTH_USER: ${{ secrets.VECTOR_SIEM_BASIC_AUTH_USER }}
       VECTOR_SIEM_BASIC_AUTH_PASSWORD: ${{ secrets.VECTOR_SIEM_BASIC_AUTH_PASSWORD }}

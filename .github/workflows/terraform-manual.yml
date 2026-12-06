@@ -145,7 +145,7 @@ permissions:
 
 jobs:
   run:
-    uses: ./.github/workflows/terraform-run.yml
+    uses: $/.github/workflows/terraform-run.yml
     with:
       region: ${{ inputs.region }}
       environment: ${{ inputs.environment }}
