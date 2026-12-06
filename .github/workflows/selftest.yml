@@ -63,7 +63,8 @@ permissions:
 
 jobs:
   shell:
-    runs-on: runs-on=${{ github.run_id }}-shell/runner=t3a-small
+    # A fork's pull request runs on a GitHub-hosted runner, never on RunsOn (our AWS account).
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || format('runs-on={0}-shell/runner=t3a-small', github.run_id) }}
     permissions:
       contents: read
       id-token: write # dotnet-nora: the SDK from nora raw
@@ -375,7 +376,7 @@ jobs:
   # nora-service for real: Postgres pulled through nora by digest with the job's OIDC token,
   # reached on the published port and by docker exec, removed by the post step.
   nora-service:
-    runs-on: runs-on=${{ github.run_id }}-nora-service/runner=t3a-small
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || format('runs-on={0}-nora-service/runner=t3a-small', github.run_id) }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -407,7 +408,7 @@ jobs:
   # the Python port, translation-checker pulls our image from ECR with the runner's
   # instance role. No id-token: neither action needs one.
   mindbox-lint:
-    runs-on: runs-on=${{ github.run_id }}-mindbox-lint/runner=t3a-small
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || format('runs-on={0}-mindbox-lint/runner=t3a-small', github.run_id) }}
     timeout-minutes: 10
     permissions:
       contents: read

@@ -58,7 +58,8 @@ jobs:
   base-images:
     name: base images
     if: ${{ github.event_name == 'pull_request' }}
-    runs-on: runs-on=${{ github.run_id }}-base-images/pool=small
+    # A fork's pull request runs on a GitHub-hosted runner, never on RunsOn (our AWS account).
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || format('runs-on={0}-base-images/pool=small', github.run_id) }}
     timeout-minutes: 10
     permissions:
       contents: read

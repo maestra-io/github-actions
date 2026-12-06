@@ -55,7 +55,8 @@ permissions:
 jobs:
   lint:
     name: yamllint + ansible-lint (maestra.infra)
-    runs-on: runs-on=${{ github.run_id }}-lint/runner=t3a-small
+    # A fork's pull request runs on a GitHub-hosted runner, never on RunsOn (our AWS account).
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || format('runs-on={0}-lint/runner=t3a-small', github.run_id) }}
     timeout-minutes: 10
     steps:
       - uses: runs-on/action@17b59092eb37ebfdbb034460892887c09100eaa3 # v2.5.0
