@@ -36,7 +36,7 @@ jobs:
         with:
           persist-credentials: false
       # moby/buildkit through nora (issues-maestra#1649): the composite this repository ships
-      - uses: ./setup-buildx
+      - uses: $/setup-buildx
       - name: BuildKit from nora
         run: docker buildx inspect | tee /dev/stderr | grep -q 'image="packages.maestra.io/docker-hub/moby/buildkit:'
       - name: contexts
@@ -59,7 +59,7 @@ jobs:
           tags: local/${{ env.REPOSITORY }}:${{ env.TAG }}
       - name: ecr login
         id: ecr
-        uses: ./push-to-aws-ecr-repository
+        uses: $/push-to-aws-ecr-repository
         with:
           awsRegion: us-west-2
           repositories: ${{ env.REPOSITORY }}
@@ -108,7 +108,7 @@ jobs:
       # as OCI referrers, then read both back the way an admission policy would.
       - name: sign + attest a
         id: sign
-        uses: ./sign-image
+        uses: $/sign-image
         with:
           image: ${{ steps.ecr.outputs.registry }}/${{ env.REPOSITORY }}
           digest: ${{ steps.push.outputs.digest }}
@@ -236,7 +236,7 @@ jobs:
           load: true
           tags: local/${{ env.REPOSITORY }}:${{ env.TAG }}-legacy
       - name: push legacy (docker push)
-        uses: ./push-to-aws-ecr-repository
+        uses: $/push-to-aws-ecr-repository
         with:
           awsRegion: us-west-2
           repositories: ${{ env.REPOSITORY }}

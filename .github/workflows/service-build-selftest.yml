@@ -13,7 +13,7 @@ on:
 
 jobs:
   on-runner:
-    uses: ./.github/workflows/dotnet-service-build.yml
+    uses: $/.github/workflows/dotnet-service-build.yml
     permissions:
       contents: write # validated for the callee's (skipped) release job
       id-token: write
@@ -33,7 +33,7 @@ jobs:
   # which cancels in progress.
   in-container:
     needs: on-runner
-    uses: ./.github/workflows/dotnet-service-build.yml
+    uses: $/.github/workflows/dotnet-service-build.yml
     permissions:
       contents: write
       id-token: write
@@ -48,7 +48,7 @@ jobs:
   # Dockerfile starts FROM it; the other leg builds without it.
   base-image:
     needs: in-container
-    uses: ./.github/workflows/dotnet-service-build.yml
+    uses: $/.github/workflows/dotnet-service-build.yml
     permissions:
       contents: write
       id-token: write

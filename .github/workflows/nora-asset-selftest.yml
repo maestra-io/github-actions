@@ -27,13 +27,13 @@ jobs:
         with:
           persist-credentials: false
       - name: a raw binary (cosign)
-        uses: ./nora-asset
+        uses: $/nora-asset
         with:
           path: github/sigstore/cosign/releases/download/v3.0.6/cosign-linux-amd64
           sha256: c956e5dfcac53d52bcf058360d579472f0c1d2d9b69f55209e256fe7783f4c74
           bin: cosign
       - name: a tar member (kubeconform)
-        uses: ./nora-asset
+        uses: $/nora-asset
         with:
           path: github/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz
           sha256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883

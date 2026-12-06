@@ -42,7 +42,7 @@ jobs:
       - name: a module asking for go 1.26.0
         run: printf 'module example.com/x\n\ngo 1.26.0\n' > "$RUNNER_TEMP/go.mod" && cp "$RUNNER_TEMP/go.mod" go.mod
       - id: file
-        uses: ./setup-go-nora
+        uses: $/setup-go-nora
         with:
           go-version-file: go.mod
           cache: "false"
@@ -55,7 +55,7 @@ jobs:
           [ "$(go env GOVERSION)" = "go$WANT" ]
           case "$(command -v go)" in "$RUNNER_TOOL_CACHE"/go/*) ;; *) echo "go is $(command -v go)"; exit 1 ;; esac
       - id: exact
-        uses: ./setup-go-nora
+        uses: $/setup-go-nora
         with:
           go-version: "1.27.4"
       - name: go 1.27.4 builds
@@ -86,7 +86,7 @@ jobs:
         with:
           persist-credentials: false
       - id: node
-        uses: ./setup-node-nora
+        uses: $/setup-node-nora
         with:
           node-version: 22
           registry-url: https://packages.maestra.io/npm/
@@ -120,7 +120,7 @@ jobs:
         with:
           persist-credentials: false
       - id: latest
-        uses: ./setup-uv-nora
+        uses: $/setup-uv-nora
       - name: latest is the newest pin
         env:
           WANT: ${{ steps.latest.outputs.uv-version }}
@@ -129,7 +129,7 @@ jobs:
           [ "$WANT" = "$(awk '$1 ~ /^[0-9]/ { print $1 }' setup-uv-nora/versions.txt | sort -V | tail -1)" ]
           [ "$(uv --version | cut -d' ' -f2)" = "$WANT" ]
       - id: uv
-        uses: ./setup-uv-nora
+        uses: $/setup-uv-nora
         with:
           version: "0.13.6"
           activate-environment: "true"
@@ -147,7 +147,7 @@ jobs:
           touch "$VENV/sentinel"
       - name: the same venv-path again is recreated, not refused
         id: again
-        uses: ./setup-uv-nora
+        uses: $/setup-uv-nora
         with:
           version: "0.13.6"
           activate-environment: "true"
@@ -180,7 +180,7 @@ jobs:
         with:
           persist-credentials: false
       - id: py
-        uses: ./setup-python-nora
+        uses: $/setup-python-nora
         with:
           python-version: "3.13"
       - name: the newest pinned 3.13 is python on PATH with pip
@@ -195,7 +195,7 @@ jobs:
           python -m pip --version
           [ "$pythonLocation" = "${PY%/bin/python}" ]
       - id: uv
-        uses: ./setup-uv-nora
+        uses: $/setup-uv-nora
         with:
           version: "0.13.6"
           python-version: "3.13"
@@ -232,12 +232,12 @@ jobs:
         with:
           persist-credentials: false
       - id: tf
-        uses: ./setup-terraform-nora
+        uses: $/setup-terraform-nora
         with:
           terraform_version: "1.14.6"
           terraform_wrapper: false
       - id: helm
-        uses: ./setup-helm-nora
+        uses: $/setup-helm-nora
         with:
           version: v3.18.5
       - name: terraform 1.14.6 and helm 3.18.5 on PATH
@@ -264,7 +264,7 @@ jobs:
           [ -f "$(dirname "$tf").complete" ]
           printf '#!/bin/sh\necho tampered\n' > "$tf"; chmod +x "$tf"
       - id: tf-again
-        uses: ./setup-terraform-nora
+        uses: $/setup-terraform-nora
         with:
           terraform_version: "1.14.6"
           terraform_wrapper: false
@@ -280,7 +280,7 @@ jobs:
       - name: terraform_wrapper true is refused
         id: wrapper
         continue-on-error: true
-        uses: ./setup-terraform-nora
+        uses: $/setup-terraform-nora
         with:
           terraform_wrapper: true
       - name: refused by its wrapper check, before anything was installed
@@ -308,7 +308,7 @@ jobs:
         run: |
           printf 'kind: Cluster\napiVersion: kind.x-k8s.io/v1alpha4\nnodes:\n- role: control-plane\n' > "$RUNNER_TEMP/kind.yaml"
       - id: kind
-        uses: ./setup-kind-nora
+        uses: $/setup-kind-nora
         with:
           version: v0.31.0
           config: ${{ runner.temp }}/kind.yaml
@@ -328,7 +328,7 @@ jobs:
           kubectl wait --for=condition=Ready node --all --timeout=120s
       - name: install_only, kind 0.24.0
         id: only
-        uses: ./setup-kind-nora
+        uses: $/setup-kind-nora
         with:
           version: "0.24"
           install_only: "true"
@@ -344,7 +344,7 @@ jobs:
       - name: a node_image around nora is refused
         id: hub
         continue-on-error: true
-        uses: ./setup-kind-nora
+        uses: $/setup-kind-nora
         with:
           node_image: kindest/node:v1.35.0
       - name: refused
@@ -352,7 +352,7 @@ jobs:
           OUTCOME: ${{ steps.hub.outcome }}
         run: '[ "$OUTCOME" = failure ]'
       - id: kubectl
-        uses: ./setup-kubectl-nora
+        uses: $/setup-kubectl-nora
         with:
           version: "1.35"
       - name: sources (a re-run takes nothing from nora)
