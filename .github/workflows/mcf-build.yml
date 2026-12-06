@@ -261,7 +261,7 @@ env:
   ECR_REGISTRY: 515260921971.dkr.ecr.us-west-2.amazonaws.com
   HUSKY: "0"
   # Static image base: maestra-io/dockerfiles, Renovate preset mcfUploadBase moves the pin.
-  UPLOAD_BASE: 515260921971.dkr.ecr.us-west-2.amazonaws.com/mcf-upload-base:1.76.0-maestra.1
+  UPLOAD_BASE: 515260921971.dkr.ecr.us-west-2.amazonaws.com/mcf-upload-base:1.76.0-maestra.3
   # with-deps base, by digest on the tag of the Node major, not node:<node-version>-trixie-slim:
   # upstream stops rebuilding an exact tag once the next release is out (24.19.0-slim froze
   # on 25.08 with its Debian). Renovate moves the digest (renovate.json). The Debian release
@@ -287,7 +287,7 @@ env:
     stylelint stylelint-* knip bundlemon
     semantic-release @semantic-release/* @commitlint/* npm
     cpy rimraf yargs ts-morph tsdown adm-zip
-    @babel/* babel-plugin-* @swc/* core-js caniuse-lite postcss postcss-*
+    @babel/* babel-plugin-* @swc/* caniuse-lite postcss postcss-*
     webpack webpack-cli webpack-dev-server html-webpack-plugin html-webpack-tags-plugin
     @module-federation/dts-plugin node-forge ejs svgo sass sass-embedded
     @vitest/coverage-v8 @vitest/ui happy-dom jsdom
