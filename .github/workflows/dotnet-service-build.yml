@@ -320,7 +320,8 @@ jobs:
   # Any doubt (no merge commit, git failure, bake from the repo root) means code=true:
   # everything runs.
   changes:
-    runs-on: runs-on=${{ github.run_id }}-changes/pool=small
+    # A fork's pull request runs on a GitHub-hosted runner, never on RunsOn (our AWS account).
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || format('runs-on={0}-changes/pool=small', github.run_id) }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -370,7 +371,7 @@ jobs:
   version:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
-    runs-on: runs-on=${{ github.run_id }}-version/pool=small
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || format('runs-on={0}-version/pool=small', github.run_id) }}
     timeout-minutes: 5
     outputs:
       release: ${{ steps.v.outputs.release }}
@@ -483,7 +484,7 @@ jobs:
 
   test:
     needs: version
-    runs-on: runs-on=${{ github.run_id }}-test/pool=build
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || format('runs-on={0}-test/pool=build', github.run_id) }}
     timeout-minutes: ${{ inputs.test-timeout-minutes }}
     outputs:
       graphql-schemas-artifact: ${{ steps.graphql.outputs.artifact }}
@@ -1357,7 +1358,7 @@ jobs:
     # was cross-region egress (Cost Explorer 12-18.10.2026: 975 GB EUC1-USW2-AWS-Out-Bytes,
     # almost all from this job). Sticky disks are per region: the first us build of a
     # repo/branch starts with a cold BuildKit cache.
-    runs-on: ${{ inputs.sticky-buildkit && format('runs-on={0}-images-{1}/runner=us-spot-2xl-sticky/env=us', github.run_id, strategy.job-index) || format('runs-on={0}-images-{1}/pool=build', github.run_id, strategy.job-index) }}
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || inputs.sticky-buildkit && format('runs-on={0}-images-{1}/runner=us-spot-2xl-sticky/env=us', github.run_id, strategy.job-index) || format('runs-on={0}-images-{1}/pool=build', github.run_id, strategy.job-index) }}
     timeout-minutes: 45
     permissions:
       contents: read
@@ -2126,7 +2127,7 @@ jobs:
     name: pr gate
     if: ${{ always() && github.event_name == 'pull_request' }}
     needs: [version, test, images, checks, base-images]
-    runs-on: runs-on=${{ github.run_id }}-pr-gate/pool=small
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || format('runs-on={0}-pr-gate/pool=small', github.run_id) }}
     timeout-minutes: 5
     steps:
       - uses: runs-on/action@17b59092eb37ebfdbb034460892887c09100eaa3 # v2.5.0

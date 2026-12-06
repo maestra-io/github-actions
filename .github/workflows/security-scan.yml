@@ -74,7 +74,8 @@ on:
 jobs:
   gitleaks:
     name: gitleaks
-    runs-on: runs-on=${{ github.run_id }}-gitleaks/pool=small
+    # A fork's pull request runs on a GitHub-hosted runner, never on RunsOn (our AWS account).
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || format('runs-on={0}-gitleaks/pool=small', github.run_id) }}
     timeout-minutes: 15
     outputs:
       config: ${{ steps.install.outputs.config }}
@@ -162,7 +163,7 @@ jobs:
 
   trivy:
     name: trivy
-    runs-on: runs-on=${{ github.run_id }}-trivy/pool=small
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || format('runs-on={0}-trivy/pool=small', github.run_id) }}
     timeout-minutes: 15
     outputs:
       db: ${{ steps.report.outputs.db }}
@@ -254,7 +255,7 @@ jobs:
 
   opengrep:
     name: opengrep
-    runs-on: runs-on=${{ github.run_id }}-opengrep/pool=small
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || format('runs-on={0}-opengrep/pool=small', github.run_id) }}
     timeout-minutes: 30
     outputs:
       rules: ${{ steps.install.outputs.rules }}

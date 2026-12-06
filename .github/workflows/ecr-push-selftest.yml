@@ -22,7 +22,8 @@ on:
       - "setup-buildx/**"
 jobs:
   push:
-    runs-on: runs-on=${{ github.run_id }}-ecr-push/pool=build
+    # A fork's pull request runs on a GitHub-hosted runner, never on RunsOn (our AWS account).
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || format('runs-on={0}-ecr-push/pool=build', github.run_id) }}
     timeout-minutes: 20
     permissions:
       contents: read

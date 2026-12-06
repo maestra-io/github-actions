@@ -16,7 +16,8 @@ permissions:
 
 jobs:
   real-nora:
-    runs-on: runs-on=${{ github.run_id }}-nora-asset/pool=small
+    # A fork's pull request runs on a GitHub-hosted runner, never on RunsOn (our AWS account).
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || format('runs-on={0}-nora-asset/pool=small', github.run_id) }}
     timeout-minutes: 10
     permissions:
       contents: read
