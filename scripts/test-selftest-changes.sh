@@ -60,7 +60,7 @@ awk '
 	function flush() { if (flag != "") for (i = 1; i <= n; i++) print flag, ref[i]; flag = ""; n = 0 }
 	/^      - / { flush() }
 	match($0, /steps\.changes\.outputs\.[a-z_]+/) { flag = substr($0, RSTART + 22, RLENGTH - 22) }
-	match($0, /uses: \.\/[^ ]+/) { ref[++n] = substr($0, RSTART + 8, RLENGTH - 8) }
+	match($0, /uses: [.$]\/[^ ]+/) { ref[++n] = substr($0, RSTART + 8, RLENGTH - 8) }
 	match($0, /run: bash scripts\/[^ ]+/) { ref[++n] = substr($0, RSTART + 10, RLENGTH - 10) }
 	END { flush() }
 ' "$wf" | sort -u > "$work/gated"

@@ -214,7 +214,7 @@ jobs:
       - name: nora session token
         id: nora
         if: steps.changes.outputs.docker_cache == 'true'
-        uses: ./nora-session
+        uses: $/nora-session
       - name: docker login nora
         if: steps.changes.outputs.docker_cache == 'true'
         env:
@@ -277,7 +277,7 @@ jobs:
       # The real SDK download from nora (sha256-checked), as the workflows install it.
       # SDK 11 stands for the newest SDK beside the pinned one (the job's root holds only the SDKs
       # dotnet-nora installs, not the runner image's).
-      - uses: ./dotnet-nora
+      - uses: $/dotnet-nora
         if: steps.changes.outputs.dotnet_sdk == 'true'
         with:
           dotnet-version: |
@@ -298,7 +298,7 @@ jobs:
           d="$RUNNER_TOOL_CACHE/dotnet-nora"; v=$(DOTNET_NOLOGO=1 dotnet --list-sdks | awk '/^10\./ { print $1 }')
           [ -f "$d/$v.complete" ]
           printf '#!/bin/sh\necho tampered\n' > "$d/$v/dotnet.new"; chmod +x "$d/$v/dotnet.new"; mv -f "$d/$v/dotnet.new" "$d/$v/dotnet"
-      - uses: ./dotnet-nora
+      - uses: $/dotnet-nora
         if: steps.changes.outputs.dotnet_sdk == 'true'
         with:
           dotnet-version: 10.0.x
@@ -385,7 +385,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./nora-service
+      - uses: $/nora-service
         id: pg
         with:
           image: packages.maestra.io/docker-hub/library/postgres:17@sha256:3b0cda93be7c8dba2ed484d19393d93845dc3dafb88973e248ba8e6d99d784e1
@@ -416,13 +416,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./check-encoding
-      - uses: ./translation-checker
+      - uses: $/check-encoding
+      - uses: $/translation-checker
 
   # The shared PR checks on this repo's own pull requests, with the scripts and the
   # gitleaks config of the PR head. The workflow skips itself outside pull_request.
   pr-checks:
-    uses: ./.github/workflows/pr-checks.yml
+    uses: $/.github/workflows/pr-checks.yml
     permissions:
       contents: read
       id-token: write # the checks' tools from nora
@@ -432,7 +432,7 @@ jobs:
   # The base-image check of the PR head on this repo's own pull requests: mcf-build's
   # DEPS_BASE and the other digest-pinned nora images of these workflows move here.
   base-images:
-    uses: ./.github/workflows/base-images.yml
+    uses: $/.github/workflows/base-images.yml
     permissions:
       contents: read
       id-token: write # nora session token
@@ -444,14 +444,14 @@ jobs:
   # hold is red here before any repo gets it) and without (the same pins from GitHub Releases;
   # the workflow must start without the permission). Skips itself outside pull_request.
   gitleaks:
-    uses: ./.github/workflows/gitleaks.yml
+    uses: $/.github/workflows/gitleaks.yml
     with:
       ref: ${{ github.event.pull_request.head.sha || github.sha }}
     permissions:
       contents: read
       id-token: write
   gitleaks-no-oidc:
-    uses: ./.github/workflows/gitleaks.yml
+    uses: $/.github/workflows/gitleaks.yml
     secrets:
       GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
     with:
@@ -466,7 +466,7 @@ jobs:
   # PR #2 failed. PR-only: on a push to main the workflow would publish.
   nuget-mixed-tfm:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-    uses: ./.github/workflows/nuget-package-publish.yml
+    uses: $/.github/workflows/nuget-package-publish.yml
     permissions:
       contents: read
       id-token: write # the workflow mints a nora token even when it only builds
@@ -484,7 +484,7 @@ jobs:
   nuget-net8:
     needs: nuget-mixed-tfm
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-    uses: ./.github/workflows/nuget-package-publish.yml
+    uses: $/.github/workflows/nuget-package-publish.yml
     permissions:
       contents: read
       id-token: write # the workflow mints a nora token even when it only builds

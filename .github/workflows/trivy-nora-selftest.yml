@@ -32,7 +32,7 @@ jobs:
           persist-credentials: false
 
       - name: image scan, json report
-        uses: ./trivy-nora
+        uses: $/trivy-nora
         with:
           image-ref: ${{ env.IMAGE }}
           scanners: vuln
@@ -55,7 +55,7 @@ jobs:
       - name: same scan with exit-code 1 fails
         id: strict
         continue-on-error: true
-        uses: ./trivy-nora
+        uses: $/trivy-nora
         with:
           image-ref: ${{ env.IMAGE }}
           scanners: vuln
@@ -68,7 +68,7 @@ jobs:
         run: '[ "$OUTCOME" = failure ]'
 
       - name: ignore file drops a finding
-        uses: ./trivy-nora
+        uses: $/trivy-nora
         with:
           image-ref: ${{ env.IMAGE }}
           scanners: vuln
@@ -88,7 +88,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/fixture"
           printf 'FROM alpine:3.20\nRUN echo hi\n' > "$RUNNER_TEMP/fixture/Dockerfile"
       - name: fs scan, checks bundle from nora
-        uses: ./trivy-nora
+        uses: $/trivy-nora
         with:
           scan-type: fs
           scan-ref: ${{ runner.temp }}/fixture
@@ -108,7 +108,7 @@ jobs:
             '<groupId>org.apache.commons</groupId><artifactId>commons-text</artifactId><version>1.9</version>' \
             '</dependency></dependencies></project>' > "$RUNNER_TEMP/pom/pom.xml"
       - name: fs scan, POMs from nora's maven2
-        uses: ./trivy-nora
+        uses: $/trivy-nora
         with:
           scan-type: fs
           scan-ref: ${{ runner.temp }}/pom

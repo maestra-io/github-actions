@@ -4,7 +4,7 @@
 # whose sha256 differs from the pin (stub curl): refused, nothing unpacked; the tool-cache
 # tree pin: a tampered, extended or relinked SDK in the tool cache is reinstalled from the
 # verified archive before anything in it runs, a wrong pin fails closed.
-# The real download from nora is the selftest step `uses: ./dotnet-nora`.
+# The real download from nora is the selftest step `uses: $/dotnet-nora`.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 script="${here}/../dotnet-nora/dotnet-nora.sh"
