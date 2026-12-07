@@ -268,10 +268,11 @@ env:
   # is named: node:24-slim still resolves to bookworm (Debian 12, issues-maestra#1810).
   DEPS_BASE: packages.maestra.io/docker-hub/library/node:24-trixie-slim@sha256:0820eaa85e07d0490446dd01d14707e17e6108a36988cf374899cd057eb3812d
   # npm of the with-deps image, in place of the one the base bundles: the base's lags behind
-  # its own fixes (11.19.1 up to node 24.22.3 carries HIGH undici and brace-expansion). Keeps the
+  # its own fixes (11.19.1 up to node 24.22.3 carries HIGH undici and brace-expansion; 11.21.1
+  # bundles undici 6.29.0, fixed in 6.29.1 = 11.21.3). Keeps the
   # base's npm major. Renovate moves it (renovate.json). nora hides a public release for its
   # first 7 days (cooldown, 403 blocked_by_policy): a younger pin falls back to the base's npm.
-  DEPS_NPM: npm@11.21.1
+  DEPS_NPM: npm@11.21.3
   # mcr.microsoft.com/playwright through nora: the browsers of functional, e2e and e2e-image,
   # tag v<@playwright/test of tests/>-noble resolved to its digest per run (issues-maestra#1649).
   PLAYWRIGHT_IMAGE: packages.maestra.io/mcr/playwright
