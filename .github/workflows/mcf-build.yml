@@ -1483,6 +1483,10 @@ jobs:
           jq --arg h "${DEPS_BASE%%/*}" '.credHelpers[$h] = "nora"' "$cfg" > "$cfg.t" && mv "$cfg.t" "$cfg"
           {
             printf 'FROM %s\n' "$DEPS_BASE"
+            # DEPS_BASE (node:*-slim) is rebuilt upstream only every few weeks: Debian security
+            # fixes (openssl 3.5.10, zlib deb13u1) come from nora's apt mirror, renewed weekly by BASE_REFRESH.
+            printf 'ARG BASE_REFRESH\n'
+            printf 'RUN --mount=type=secret,id=PRIVATE_PACKAGES_TOKEN,required=true --mount=type=bind,from=packages.maestra.io/ecr-public/g5f9s8a4/nora-apt:1.0.0@sha256:cd5fcec38f8b7c4fdd283d41f49ac656751d4deed168111f89f44976a43a8178,target=/nora-apt,rw . /nora-apt/env.sh && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y && rm -rf /var/lib/apt/lists/*\n'
             [ ! -f "$RUNNER_TEMP/deps-npm/npm.tgz" ] || printf 'RUN --mount=type=bind,from=deps-npm,source=npm.tgz,target=/tmp/npm.tgz npm install -g --no-audit --no-fund /tmp/npm.tgz && npm cache clean --force\n'
             printf 'WORKDIR /app\nRUN chown 10001:10001 /app\n'
             printf 'COPY --chown=10001:10001 package.json package-lock.json ./\nCOPY --chown=10001:10001 node_modules node_modules\n'
@@ -1603,6 +1607,22 @@ jobs:
         with:
           dockerfile: ${{ runner.temp }}/Dockerfile.deps
           name: deps-image
+      # ISO week for the Dockerfile's `ARG BASE_REFRESH`: a new value reruns the apt upgrade
+      # the gha layer cache would otherwise serve forever.
+      - id: week
+        run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+      # Its own token, minted right before the build: the one above (npm) is minutes old by now.
+      - name: mint packages token (apt)
+        id: apt-token
+        if: ${{ steps.existing.outputs.skip != 'true' }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          AUDIENCE: ${{ inputs.packages-audience }}
+        with:
+          script: |
+            const t = await core.getIDToken(process.env.AUDIENCE);
+            core.setSecret(t);
+            core.setOutput('token', t);
       - name: build and push ${{ needs.version.outputs.image }}-with-deps:${{ needs.version.outputs.release }}
         id: push
         if: ${{ steps.existing.outputs.skip != 'true' }}
@@ -1613,6 +1633,8 @@ jobs:
           build-contexts: |
             deps-npm=${{ runner.temp }}/deps-npm
             ${{ steps.bases.outputs.contexts }}
+          build-args: BASE_REFRESH=${{ steps.week.outputs.week }}
+          secrets: PRIVATE_PACKAGES_TOKEN=${{ steps.apt-token.outputs.token }}
           provenance: false
           push: true
           tags: ${{ steps.ecr.outputs.registry }}/${{ needs.version.outputs.image }}-with-deps:${{ needs.version.outputs.release }}
