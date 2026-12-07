@@ -34,7 +34,8 @@ pr_commit() { git add -A && git commit -qm pr && git checkout -q main && git mer
 run() { # <case> <tool> <want exit>
 	local got=0
 	OUT="$work/out" bash "$root/security-scan/pr-scan.sh" "$2" > "$work/log" 2>&1 || got=$?
-	if [ "$got" = "$3" ]; then echo "ok   $1: $2 exit $got"
+	if grep -qE 'ghp_[A-Za-z0-9]{36}' "$work/log"; then echo "FAIL $1: $2 printed the secret"; fail=1
+	elif [ "$got" = "$3" ]; then echo "ok   $1: $2 exit $got"
 	else echo "FAIL $1: $2 exit $got, want $3"; sed 's/ghp_[A-Za-z0-9]*/ghp_REDACTED/g' "$work/log" | tail -40; fail=1; fi
 }
 mkdir -p "$work/out"
@@ -45,6 +46,20 @@ printf 'TOKEN = "%s"\n' "$(dummy_token)" > app/settings.py
 pr_commit
 run "new secret" gitleaks 1
 run "new secret" trivy 1
+
+# 1b. two secrets on one line: gitleaks redacts only a finding's own secret in its line, so
+# --verbose printed the other one; the findings are named from the JSON report, nothing printed
+t1=$(dummy_token) t2=$(dummy_token)
+repo; base_commit
+printf 'TOKENS = ["%s", "%s"]\n' "$t1" "$t2" > app/settings.py
+pr_commit
+run "two secrets on one line" gitleaks 1
+if grep -qF -e "${t1: -12}" -e "${t2:4:12}" "$work/log"; then echo "FAIL two secrets on one line: part of a secret printed"; fail=1
+else echo "ok   two secrets on one line: no part of either printed"; fi
+if grep -q '^::error::gitleaks github-pat in commit .*app/settings.py:1\.' "$work/log"; then echo "ok   two secrets on one line: named by rule and place"; else echo "FAIL two secrets on one line: no annotation"; fail=1; fi
+
+# 1c. gitleaks that cannot scan (config missing) is broken (2), never read as findings (1)
+GITLEAKS_CONFIG="$work/missing.toml" run "gitleaks cannot start (config missing)" gitleaks 2
 
 # 2. a secret already on the base, untouched by the PR: passes
 repo; printf 'TOKEN = "%s"\n' "$(dummy_token)" > app/settings.py; base_commit
@@ -82,6 +97,27 @@ pr_commit
 run "new sqli" opengrep 1
 n=$(jq '.results | length' "$work/out/opengrep.json" 2>/dev/null || echo 0)
 if [ "$n" -gt 0 ]; then echo "ok   new sqli: $n result(s) in the report"; else echo "FAIL new sqli: no result in the opengrep report"; fail=1; fi
+# 3b. the SOC report (report.py, as the full mode's Report step) of a finding whose rule message
+# holds matched code (python subprocess-shell-true interpolates '$FUNC'): no matched code in a
+# message, checked against the raw report; not vacuous, the raw message holds it
+repo; base_commit
+printf 'import subprocess\n\n\ndef run_it(cmd):\n    return subprocess.run(cmd, shell=True)\n' > app/sh.py
+pr_commit
+run "new shell=True call" opengrep 1
+mkdir -p "$work/rep"
+if python3 "$root/security-scan/report.py" opengrep "$work/out/opengrep.json" "$work/rep/opengrep.json" \
+	&& python3 "$root/security-scan/report.py" check "$work/rep" "$work/out/opengrep.json" > "$work/check" 2>&1
+then echo "ok   new shell=True call: report check passes"; else echo "FAIL new shell=True call: report check"; cat "$work/check"; fail=1; fi
+held=$(python3 - "$root/security-scan" "$work/out/opengrep.json" "$work/rep/opengrep.json" <<'EOF'
+import json, sys
+sys.path.insert(0, sys.argv[1]); import report
+raw, rep = json.load(open(sys.argv[2]))["results"], json.load(open(sys.argv[3]))["results"]
+held = lambda rs: sum(1 for r, x in zip(raw, rs) for _, t in report.metavar_texts(r["extra"]) if t.search(x["extra"].get("message") or ""))
+print(held(raw), held(rep))
+EOF
+) || held="0 error"
+if [ "${held%% *}" -gt 0 ] && [ "${held##* }" = 0 ]; then echo "ok   new shell=True call: matched code in ${held%% *} raw message(s), none in the report"
+else echo "FAIL new shell=True call: matched code raw/report = $held (want >0 / 0)"; fail=1; fi
 
 # 4. an old SQL injection moved down its file by unrelated lines: passes
 repo; sqli old_one SELECT >> app/db.py; base_commit
@@ -155,6 +191,17 @@ cs "$(printf '    public class Health\n    {\n    }\n\n%s' "$(ssrf OldOne)")"
 pr_commit
 run "moved old ssrf (a shared rule id)" opengrep 0
 if grep -qE 'Current version has [1-9]' "$work/log"; then echo "ok   moved old ssrf: found at head, dropped by the baseline"; else echo "FAIL moved old ssrf: no finding at head, the case proves nothing"; fail=1; fi
+
+# 11. the full mode's report job downloads the scan jobs' parts and uploads them again with the
+# manifest: merging right after uploading the manifest in the same job missed it (the artifact list
+# lags; react-native-sdk run 47718283818, "Found 3 artifact(s)")
+rj=$(sed -n '/^  report:/,$p' "$root/.github/workflows/security-scan.yml")
+dl=$(grep -n 'actions/download-artifact@' <<< "$rj" | head -1 | cut -d: -f1 || true)
+up=$(grep -n 'name: security-scan-report' <<< "$rj" | head -1 | cut -d: -f1 || true)
+if ! grep -q 'upload-artifact/merge@' <<< "$rj" && [ -n "$dl" ] && [ -n "$up" ] && [ "$dl" -lt "$up" ] \
+	&& grep -q 'pattern: security-scan-part-\*' <<< "$rj"
+then echo "ok   report job: parts downloaded, one upload with the manifest, no same-job merge"
+else echo "FAIL report job: still merges in the job that uploads the manifest"; fail=1; fi
 
 [ "$fail" = 0 ] && echo "all security-scan PR mode cases passed"
 exit "$fail"

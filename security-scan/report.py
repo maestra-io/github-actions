@@ -10,10 +10,16 @@ per finding, so the artifact never carries secret material:
   report.py trivy RAW OUT        trivy JSON -> vulnerabilities as they are (no code), secrets
                                  without Match / Code (MatchSHA256 of trivy's masked match)
   report.py opengrep RAW OUT     opengrep --json-output -> results without extra.lines
-                                 (SnippetSHA256 = sha256 of the whitespace-collapsed lines)
-  report.py check DIR [RAW...]   fails when a report holds a dropped key, or when any secret of
-                                 the UNREDACTED gitleaks reports RAW (never printed, never
-                                 uploaded) occurs in any file of DIR
+                                 (SnippetSHA256 = sha256 of the whitespace-collapsed lines), the
+                                 message with each metavariable's matched text (as a whole token,
+                                 any length) put back to its name ($X), so no scanned code
+                                 reaches the artifact (the message is the only field opengrep
+                                 interpolates)
+  report.py check DIR [RAW...]   fails when a report holds a dropped key, when a named RAW is
+                                 missing, when any secret of the UNREDACTED gitleaks reports RAW
+                                 (never printed, never uploaded) occurs in any file of DIR, or
+                                 when an opengrep.json message holds a metavariable text of its
+                                 result in an opengrep RAW
   report.py --self-test
 
 Hashes are the first 16 hex of sha256: an identity, not a way back to the value.
@@ -21,6 +27,7 @@ Hashes are the first 16 hex of sha256: an identity, not a way back to the value.
 import hashlib
 import json
 import os
+import re
 import sys
 
 FORBIDDEN = {"Secret", "Match", "Line", "Author", "Email", "Message", "Code", "lines"}
@@ -57,17 +64,27 @@ def trivy(raw):
     return {**pick(raw, ("SchemaVersion", "CreatedAt", "ArtifactName", "ArtifactType")), "Results": results}
 
 
+def metavar_texts(e):
+    """(name, whole-token pattern of the matched text) of a result's metavariables, longest first."""
+    mv = [(n, (v or {}).get("abstract_content") or "") for n, v in (e.get("metavars") or {}).items()]
+    return [(n, re.compile(r"(?<![\w$])" + re.escape(t) + r"(?!\w)"))  # not inside a $NAME it left
+            for n, t in sorted(mv, key=lambda x: -len(x[1])) if t.strip()]
+
+
 def opengrep(raw):
     mkeys = ("category", "subcategory", "cwe", "owasp", "confidence", "likelihood", "impact",
              "vulnerability_class", "technology", "source", "shortlink")
     results = []
     for r in raw.get("results") or []:
         e = r.get("extra") or {}
+        message = e.get("message") or ""
+        for name, text in metavar_texts(e):  # the rule's template, not the matched code
+            message = text.sub(lambda _: name, message)
         results.append({
             **pick(r, ("check_id", "path", "start", "end")),
             "extra": {
                 "severity": e.get("severity"),
-                "message": (e.get("message") or "")[:1000],
+                "message": message[:1000],
                 "metadata": pick(e.get("metadata") or {}, mkeys),
                 "SnippetSHA256": h(" ".join((e.get("lines") or "").split())),
             },
@@ -87,13 +104,18 @@ def walk_keys(v):
 
 def check(out_dir, raws):
     """Problems (never the value itself): forbidden keys, raw secrets found in the output."""
-    secrets = set()
+    secrets, og, problems = set(), None, []
     for p in raws:
-        if os.path.exists(p):
-            with open(p) as fh:
-                secrets |= {f.get("Secret") or "" for f in json.load(fh) or []}
+        if not os.path.exists(p):
+            problems.append(f"{os.path.basename(p)}: raw report missing, nothing to check against")
+            continue
+        with open(p) as fh:
+            raw = json.load(fh)
+        if isinstance(raw, dict):  # opengrep: per result, the code its metavariables matched
+            og = [[t for _, t in metavar_texts(r.get("extra") or {})] for r in raw.get("results") or []]
+        else:  # gitleaks
+            secrets |= {f.get("Secret") or "" for f in raw or []}
     secrets = {s for s in secrets if len(s) >= MIN_SECRET}
-    problems = []
     for name in sorted(os.listdir(out_dir)):
         path = os.path.join(out_dir, name)
         with open(path) as fh:
@@ -102,6 +124,13 @@ def check(out_dir, raws):
             bad = sorted(set(walk_keys(json.loads(text))) & FORBIDDEN)
             if bad:
                 problems.append(f"{name}: dropped keys present: {', '.join(bad)}")
+            if name == "opengrep.json" and og is not None:
+                msgs = [(r.get("extra") or {}).get("message") or "" for r in json.loads(text).get("results") or []]
+                if len(msgs) != len(og):
+                    problems.append(f"{name}: {len(msgs)} results, the raw report has {len(og)}")
+                n = sum(1 for m, ts in zip(msgs, og) for t in ts if t.search(m))
+                if n:
+                    problems.append(f"{name}: {n} matched code text(s) in messages")
         # the value as written, and as JSON escapes it
         hits = sum(1 for s in secrets if s in text or json.dumps(s)[1:-1] in text)
         if hits:
@@ -145,6 +174,17 @@ def self_test():
     o = opengrep(og)
     assert o["errors"] == 1 and "lines" not in o["results"][0]["extra"]
     assert o["results"][0]["extra"]["SnippetSHA256"] == h("run: echo ${{ x }}")
+    og["results"][0]["extra"].update(message=f"query built from $Q: {secret}",
+                                     metavars={"$Q": {"abstract_content": secret}})
+    assert opengrep(og)["results"][0]["extra"]["message"] == "query built from $Q: $Q"
+    # a short text too, but only as a whole token; a path or rule id holding it is not touched
+    og["results"][0]["extra"].update(message="'run' with shell=True; running is fine",
+                                     metavars={"$Q": {"abstract_content": secret}, "$F": {"abstract_content": "run"}})
+    og["results"][0]["path"] = "run_selftest-value-0042.py"
+    assert opengrep(og)["results"][0]["extra"]["message"] == "'$F' with shell=True; running is fine"
+    # the matched text equal to the metavariable's name: replaced once, the check passes
+    og2 = {"results": [{"check_id": "r", "path": "a", "extra": {"message": "Review X", "metavars": {"$X": {"abstract_content": "X"}}}}]}
+    assert opengrep(og2)["results"][0]["extra"]["message"] == "Review $X"
     with tempfile.TemporaryDirectory() as d:
         raw, out_dir = os.path.join(d, "raw.json"), os.path.join(d, "out")
         os.mkdir(out_dir)
@@ -160,6 +200,27 @@ def self_test():
         with open(os.path.join(out_dir, "leak.json"), "w") as fh:
             json.dump([{"File": "a", "Match": "m"}], fh)
         assert check(out_dir, [raw]) == ["leak.json: dropped keys present: Match"], check(out_dir, [raw])
+        os.remove(os.path.join(out_dir, "leak.json"))
+        # an opengrep raw report: its metavariable text in the artifact fails; a missing raw fails
+        ograw = os.path.join(d, "og.json")
+        with open(ograw, "w") as fh:
+            json.dump(og, fh)
+        with open(os.path.join(out_dir, "opengrep.json"), "w") as fh:
+            json.dump(opengrep(og), fh)
+        assert check(out_dir, [ograw]) == [], check(out_dir, [ograw])
+        with open(ograw, "w") as fh:
+            json.dump(og2, fh)
+        with open(os.path.join(out_dir, "opengrep.json"), "w") as fh:
+            json.dump(opengrep(og2), fh)
+        assert check(out_dir, [ograw]) == [], check(out_dir, [ograw])
+        with open(ograw, "w") as fh:
+            json.dump(og, fh)
+        leaked = opengrep(og)
+        leaked["results"][0]["extra"]["message"] = "'run' with shell=True"
+        with open(os.path.join(out_dir, "opengrep.json"), "w") as fh:
+            json.dump(leaked, fh)
+        assert check(out_dir, [ograw]) == ["opengrep.json: 1 matched code text(s) in messages"], check(out_dir, [ograw])
+        assert check(out_dir, [os.path.join(d, "none.json")])[0] == "none.json: raw report missing, nothing to check against"
     print("self-test ok")
     return 0
 
