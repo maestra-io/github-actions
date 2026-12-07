@@ -1354,6 +1354,10 @@ jobs:
           name: codegen
           path: ${{ runner.temp }}
       - name: prune tooling from node_modules
+        env:
+          # The heap charts/mcf-schema-check gives the same check (helm-charts job.yaml): on this
+          # runner node's default (~2 GB) tsc of frontend-email-editor ran out of memory.
+          NODE_OPTIONS: --max-old-space-size=2560
         run: |
           # A hard-link copy: the way back when the image has to keep the full node_modules.
           full="$GITHUB_WORKSPACE/../node_modules.full.$GITHUB_RUN_ID"
