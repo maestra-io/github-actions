@@ -1413,7 +1413,10 @@ jobs:
           }
           // The root and every workspace (tests, ...) are entry points: their devDependencies count.
           const roots = Object.keys(packages).filter((p) => !p.includes(NM));
-          const keep = closure(roots, isPruned);
+          // A name the app itself lists under `dependencies` is app code, not tooling: the type check
+          // needs it (frontend-email-editor imports postcss), so DEPS_PRUNE never cuts it there.
+          const runtime = new Set(roots.flatMap((root) => Object.keys(packages[root].dependencies ?? {})));
+          const keep = closure(roots, (name) => !runtime.has(name) && isPruned(name));
           // DEPS_KEEP packages run in the schema check: all they depend on stays, pruned names too.
           const kept = new Set((process.env.DEPS_KEEP || '').split(/\s+/).filter(Boolean));
           const keptStarts = [...keep].filter((p) => p.includes(NM) && kept.has(nameOf(p)));

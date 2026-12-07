@@ -47,6 +47,15 @@ want='node_modules/@scope/kept node_modules/app-lib node_modules/peer-kept node_
 [ "$out" = 'pruned 6 of 13 packages' ] || { echo "FAIL summary: $out"; exit 1; }
 echo "mcf-build deps-prune: ok"
 
+# A name the root lists under dependencies is app code: DEPS_PRUNE does not cut it there
+# (frontend-email-editor imports postcss, issues-maestra#1877).
+jq -r '.packages | keys[] | select(startswith("node_modules/") or contains("/node_modules/"))' package-lock.json \
+  | while read -r dir; do mkdir -p "$dir"; : > "$dir/index.js"; done
+out=$(DEPS_PRUNE='eslint eslint-* lefthook lefthook-* app-lib' bash -c "set -eo pipefail; $prog")
+left=$(find node_modules -name index.js | sed 's#/index.js$##' | sort | tr '\n' ' ')
+[ "$left" = "$want" ] || { printf 'FAIL runtime dependency\n  got:  %s\n  want: %s\n' "$left" "$want"; exit 1; }
+echo "mcf-build deps-prune runtime dependency: ok"
+
 # An empty list prunes nothing.
 jq -r '.packages | keys[] | select(startswith("node_modules/") or contains("/node_modules/"))' package-lock.json \
   | while read -r dir; do mkdir -p "$dir"; : > "$dir/index.js"; done
