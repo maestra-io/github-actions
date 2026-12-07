@@ -125,12 +125,23 @@ jobs:
         run: |
           rc=0
           mkdir -p "$RUNNER_TEMP/report"
-          "$RUNNER_TEMP/gitleaks" git --no-banner --config "$RUNNER_TEMP/gitleaks.toml" \
-            --log-opts=--max-count=50 --redact=100 --verbose --exit-code 1 \
-            --report-format json --report-path "$RUNNER_TEMP/gitleaks-git.raw.json" . || rc=1
-          "$RUNNER_TEMP/gitleaks" dir --no-banner --config "$RUNNER_TEMP/gitleaks.toml" \
-            --redact=100 --verbose --exit-code 1 \
-            --report-format json --report-path "$RUNNER_TEMP/gitleaks-dir.raw.json" . || rc=1
+          # No --verbose: it prints each finding's line with only that finding's secret redacted
+          # (another secret on the same line would show). Rule, place and fingerprint only.
+          # Findings exit 3; gitleaks itself exits 1 when it cannot scan, and the report of an
+          # incomplete scan is dropped (SOC then shows that report as missing).
+          for m in git dir; do
+            opts=(); [ "$m" = dir ] || opts=(--log-opts=--max-count=50)
+            e=0
+            "$RUNNER_TEMP/gitleaks" "$m" --no-banner --config "$RUNNER_TEMP/gitleaks.toml" "${opts[@]}" \
+              --redact=100 --exit-code 3 --report-format json --report-path "$RUNNER_TEMP/gitleaks-$m.raw.json" . || e=$?
+            case $e in
+              0) ;;
+              3) rc=1
+                 jq -r --arg m "$m" '.[] | "::error::gitleaks \($m): \(.RuleID) \(.File):\(.StartLine) \(.Commit // "") \(.Fingerprint)" | gsub("[\r\n]"; " ")' "$RUNNER_TEMP/gitleaks-$m.raw.json" || rc=1 ;;
+              *) rc=1; echo "::error::gitleaks $m did not complete (exit $e): no report of it"
+                 rm -f "$RUNNER_TEMP/gitleaks-$m.raw.json" ;;
+            esac
+          done
           exit "$rc"
       - name: Report (redacted, checked against the raw values)
         id: report
@@ -139,19 +150,25 @@ jobs:
           set -euo pipefail
           echo "finished=$(date -u +%FT%TZ)" >> "$GITHUB_OUTPUT"
           r="$RUNNER_TEMP/report"
+          raws=()
           for m in git dir; do
+            [ -f "$RUNNER_TEMP/gitleaks-$m.raw.json" ] || { echo "gitleaks $m did not complete: no report of it"; continue; }
             python3 "$RUNNER_TEMP/report.py" gitleaks "$RUNNER_TEMP/gitleaks-$m.raw.json" "$r/gitleaks-$m.json"
+            raws+=("$RUNNER_TEMP/unredacted-$m.json")
           done
-          # The same scans unredacted, to files that stay on this runner: the check fails when
-          # one of their secret values appears anywhere in the reports. Nothing is printed.
+          # The same scans unredacted (each completed mode), to files that stay on this runner: the
+          # check fails when one of their secret values appears anywhere in the reports, or when an
+          # unredacted scan cannot run (its raw report is then missing). Nothing is printed.
           umask 077
-          "$RUNNER_TEMP/gitleaks" git --no-banner --config "$RUNNER_TEMP/gitleaks.toml" --log-opts=--max-count=50 \
-            --log-level error --exit-code 0 --report-format json --report-path "$RUNNER_TEMP/unredacted-git.json" . >/dev/null 2>&1
-          "$RUNNER_TEMP/gitleaks" dir --no-banner --config "$RUNNER_TEMP/gitleaks.toml" \
-            --log-level error --exit-code 0 --report-format json --report-path "$RUNNER_TEMP/unredacted-dir.json" . >/dev/null 2>&1
+          for m in git dir; do
+            [ -f "$r/gitleaks-$m.json" ] || continue
+            opts=(); [ "$m" = dir ] || opts=(--log-opts=--max-count=50)
+            "$RUNNER_TEMP/gitleaks" "$m" --no-banner --config "$RUNNER_TEMP/gitleaks.toml" "${opts[@]}" --log-level error \
+              --exit-code 0 --report-format json --report-path "$RUNNER_TEMP/unredacted-$m.json" . >/dev/null 2>&1 || true
+          done
           rc=0
-          python3 "$RUNNER_TEMP/report.py" check "$r" "$RUNNER_TEMP/unredacted-git.json" "$RUNNER_TEMP/unredacted-dir.json" || rc=1
-          shred -u "$RUNNER_TEMP"/unredacted-*.json "$RUNNER_TEMP"/gitleaks-*.raw.json
+          python3 "$RUNNER_TEMP/report.py" check "$r" "${raws[@]}" || rc=1
+          shred -u "$RUNNER_TEMP"/unredacted-*.json "$RUNNER_TEMP"/gitleaks-*.raw.json 2>/dev/null || true
           exit "$rc"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() && steps.report.outcome == 'success' && github.event_name != 'pull_request' }}
@@ -328,7 +345,7 @@ jobs:
           echo "finished=$(date -u +%FT%TZ)" >> "$GITHUB_OUTPUT"
           mkdir -p "$RUNNER_TEMP/report"
           python3 "$RUNNER_TEMP/report.py" opengrep "$RUNNER_TEMP/opengrep.raw.json" "$RUNNER_TEMP/report/opengrep.json"
-          python3 "$RUNNER_TEMP/report.py" check "$RUNNER_TEMP/report"
+          python3 "$RUNNER_TEMP/report.py" check "$RUNNER_TEMP/report" "$RUNNER_TEMP/opengrep.raw.json"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() && steps.report.outcome == 'success' && github.event_name != 'pull_request' }}
         with:
@@ -337,7 +354,10 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # One artifact per run: the three parts + manifest.json, merged (the parts are deleted).
+  # One artifact per run: the three parts + manifest.json. The parts (uploaded by the scan jobs)
+  # are downloaded and uploaded again with the manifest as one artifact; they expire after a day.
+  # Uploading the manifest and merging in the same job missed it: the artifact list lags
+  # (react-native-sdk run 47718283818, "Found 3 artifact(s)").
   # SOC (GET /api/cron/code-scan) lists the run's artifacts and downloads this one by name.
   # Full mode only: nothing reads a PR run's report.
   report:
@@ -375,14 +395,14 @@ jobs:
               }
             }' > "$RUNNER_TEMP/manifest/manifest.json"
           cat "$RUNNER_TEMP/manifest/manifest.json"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: security-scan-part-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/manifest/
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: security-scan-part-manifest
-          path: ${{ runner.temp }}/manifest/
-          retention-days: 1
-      - uses: actions/upload-artifact/merge@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
           name: security-scan-report
-          pattern: security-scan-part-*
-          delete-merged: true
+          path: ${{ runner.temp }}/manifest/
           retention-days: 7
+          if-no-files-found: error

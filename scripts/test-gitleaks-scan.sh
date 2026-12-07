@@ -43,6 +43,15 @@ repo; printf 'TOKEN = "%s"\n' "$(token)" > settings.py; commit secret; merge
 run "seeded secret: annotation" 2 '^::error file=settings\.py,line=1,title=gitleaks github-pat::'
 run "seeded secret: fingerprint in the summary" 2 '^[0-9a-f]{40}:settings\.py:github-pat:1$'
 
+# two secrets on one line: gitleaks redacts only a finding's own secret in its line, and --verbose
+# printed up to 20 characters of the line around the match, so part of the other one; no part of
+# either may reach the log
+t1=$(token) t2=$(token)
+repo; printf 'TOKENS = ["%s", "%s"]\n' "$t1" "$t2" > settings.py; commit secret; merge
+run "two secrets on one line" 2 '^::error file=settings\.py,line=1,title=gitleaks github-pat::'
+if grep -qF -e "${t1: -12}" -e "${t2:4:12}" "$work/log" "$work/summary"; then echo "FAIL two secrets on one line: part of a secret printed"; fail=1
+else echo "ok   two secrets on one line: no part of either printed"; fi
+
 repo; printf 'TOKEN = "%s"\n' "$(token)" > settings.py; commit secret; rm settings.py; commit "remove it"; merge
 run "secret removed by a later commit of the PR" 2
 

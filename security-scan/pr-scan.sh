@@ -43,10 +43,16 @@ gitleaks)
   # --diff-merges=remerge: a merge inside the PR shows only what its author changed beyond the
   # automatic merge (a conflict resolution can add a secret neither parent has); a clean merge
   # of main shows nothing, so main's old findings stay out.
+  # No --verbose: it prints each finding's line with only that finding's secret redacted (another
+  # secret on the same line would show). Rule, place and fingerprint only, from the JSON report.
+  # Findings exit 3: gitleaks itself exits 1 when it cannot scan, which is broken (2), not findings.
   "${GITLEAKS:?}" git --no-banner --config "${GITLEAKS_CONFIG:?}" --log-opts="--diff-merges=remerge $base..HEAD" \
-    --redact=100 --verbose --exit-code 1 . || rc=$?
-  [ "$rc" -le 1 ] || exit 2
-  exit "$rc" ;;
+    --redact=100 --exit-code 3 --report-format json --report-path "$OUT/gitleaks.json" . || rc=$?
+  [ "$rc" = 0 ] && exit 0
+  [ "$rc" = 3 ] || { echo "pr-scan: gitleaks failed (exit $rc)" >&2; exit 2; }
+  jq -r '.[] | "::error::gitleaks \(.RuleID) in commit \(.Commit), \(.File):\(.StartLine). A real secret: rotate it now. A false positive: add to .gitleaksignore: \(.Fingerprint)" | gsub("[\r\n]"; " ")' "$OUT/gitleaks.json" \
+    || { echo "pr-scan: cannot read the gitleaks report" >&2; exit 2; }
+  exit 1 ;;
 
 opengrep)
   # A PR that only deletes files leaves opengrep no target (it scans the files the PR adds or
