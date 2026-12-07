@@ -330,6 +330,11 @@ for spec in "deps-image|Dockerfile.deps" "e2e-image|Dockerfile.e2e"; do
   has "$jt" '${{ steps.bases.outputs.contexts }}' "${spec%%|*} builds on the layouts"
 done
 has "$(jobtext deps-image)" '            deps-npm=${{ runner.temp }}/deps-npm' "with-deps keeps its npm context"
+# Debian fixes on top of DEPS_BASE, renewed weekly (openssl 3.5.10 / zlib deb13u1 sat in nora while node:24-trixie-slim had neither).
+for img in deps-image e2e-image; do
+  has "$(jobtext $img)" '          build-args: BASE_REFRESH=${{ steps.week.outputs.week }}' "$img passes the ISO week to its apt layer"
+  has "$(jobtext $img)" "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y" "$img upgrades the base's Debian/Ubuntu packages"
+done
 echo "e2e-image base layout: ok"
 
 # Every nora image cache key ends in the 5-day counter (the bucket drops entries by age), and the line runs.
