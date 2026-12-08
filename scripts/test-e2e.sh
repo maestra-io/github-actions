@@ -329,7 +329,9 @@ for spec in "deps-image|Dockerfile.deps" "e2e-image|Dockerfile.e2e"; do
   has "$jt" "          name: ${spec%%|*}" "${spec%%|*} has its own layout cache"
   has "$jt" '${{ steps.bases.outputs.contexts }}' "${spec%%|*} builds on the layouts"
 done
-has "$(jobtext deps-image)" '            deps-npm=${{ runner.temp }}/deps-npm' "with-deps keeps its npm context"
+# No npm in the with-deps image (its bundled tar, issues-maestra#1887): chart mcf-schema-check >= 1.2.0 runs check-types with node alone.
+has "$(jobtext deps-image)" "RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack" "with-deps drops npm, npx and corepack"
+if grep -nE 'DEPS_NPM|deps-npm|npm install -g' <<<"$(jobtext deps-image)"; then echo "FAIL with-deps installs an npm again"; exit 1; fi
 # Debian fixes on top of DEPS_BASE, renewed weekly (openssl 3.5.10 / zlib deb13u1 sat in nora while node:24-trixie-slim had neither).
 for img in deps-image e2e-image; do
   has "$(jobtext $img)" '          build-args: BASE_REFRESH=${{ steps.week.outputs.week }}' "$img passes the UTC date to its apt layer"
