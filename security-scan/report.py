@@ -6,7 +6,9 @@ per finding, so the artifact never carries secret material:
 
   report.py gitleaks RAW OUT     gitleaks --redact JSON -> Secret / Match / Line / Author /
                                  Email / Message dropped; MatchSHA256 = sha256 of the
-                                 REDACTED match (rule + file + this = identity across line shifts)
+                                 REDACTED match: rule + file + this group findings across line
+                                 shifts (two secrets on lines alike share it); Fingerprint is
+                                 the per-finding identity
   report.py trivy RAW OUT        trivy JSON -> vulnerabilities as they are (no code), secrets
                                  without Match / Code (MatchSHA256 of trivy's masked match)
   report.py opengrep RAW OUT     opengrep --json-output -> results without extra.lines
