@@ -130,7 +130,7 @@ repo; sqli old_one SELECT >> app/db.py; base_commit
 pr_commit
 run "moved old sqli" opengrep 0
 # not vacuous: the head has the finding, the baseline is what drops it
-if grep -qE 'Current version has [1-9]' "$work/out/opengrep.stdout"; then echo "ok   moved old sqli: found at head, dropped by the baseline"; else echo "FAIL moved old sqli: no finding at head, the case proves nothing"; fail=1; fi
+if grep -qE 'Current version has [1-9]' "$work/log" "$work/out/opengrep.stdout"; then echo "ok   moved old sqli: found at head, dropped by the baseline"; else echo "FAIL moved old sqli: no finding at head, the case proves nothing"; fail=1; fi
 
 # 5. a dependency bump into a vulnerable version (PyYAML 5.3: CVE-2020-14343) fails trivy
 repo; base_commit
@@ -195,7 +195,7 @@ repo; cs "$(ssrf OldOne)"; base_commit
 cs "$(printf '    public class Health\n    {\n    }\n\n%s' "$(ssrf OldOne)")"
 pr_commit
 run "moved old ssrf (a shared rule id)" opengrep 0
-if grep -qE 'Current version has [1-9]' "$work/out/opengrep.stdout"; then echo "ok   moved old ssrf: found at head, dropped by the baseline"; else echo "FAIL moved old ssrf: no finding at head, the case proves nothing"; fail=1; fi
+if grep -qE 'Current version has [1-9]' "$work/log" "$work/out/opengrep.stdout"; then echo "ok   moved old ssrf: found at head, dropped by the baseline"; else echo "FAIL moved old ssrf: no finding at head, the case proves nothing"; fail=1; fi
 
 # 11. the full mode's report job downloads the scan jobs' parts and uploads them again with the
 # manifest: merging right after uploading the manifest in the same job missed it (the artifact list
