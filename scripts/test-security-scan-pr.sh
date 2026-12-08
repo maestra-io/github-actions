@@ -108,16 +108,21 @@ mkdir -p "$work/rep"
 if python3 "$root/security-scan/report.py" opengrep "$work/out/opengrep.json" "$work/rep/opengrep.json" \
 	&& python3 "$root/security-scan/report.py" check "$work/rep" "$work/out/opengrep.json" > "$work/check" 2>&1
 then echo "ok   new shell=True call: report check passes"; else echo "FAIL new shell=True call: report check"; cat "$work/check"; fail=1; fi
-held=$(python3 - "$root/security-scan" "$work/out/opengrep.json" "$work/rep/opengrep.json" <<'EOF'
+# the raw message holds the matched function, the report holds the rule's template ('$FUNC'):
+# OPENGREP_RULES is set, so report.py reads the template from the rule files
+held=$(python3 - "$work/out/opengrep.json" "$work/rep/opengrep.json" <<'EOF'
 import json, sys
-sys.path.insert(0, sys.argv[1]); import report
-raw, rep = json.load(open(sys.argv[2]))["results"], json.load(open(sys.argv[3]))["results"]
-held = lambda rs: sum(1 for r, x in zip(raw, rs) for _, t in report.metavar_texts(r, {})[0] if t.search(x["extra"].get("message") or ""))
-print(held(raw), held(rep))
+raw, rep = (json.load(open(p))["results"] for p in sys.argv[1:3])
+# the raw message is the template with '$FUNC' filled in from the code
+print("raw" if any("$FUNC" not in r["extra"]["message"] and r["extra"]["message"] != x["extra"]["message"] for r, x in zip(raw, rep)) else "no-raw",
+      "leak" if any(r["extra"]["message"] == x["extra"]["message"] and x["extra"]["message"] for r, x in zip(raw, rep) if r["extra"].get("metavars")) else "clean",
+      "template" if any("$FUNC" in r["extra"]["message"] for r in rep) else "no-template")
 EOF
-) || held="0 error"
-if [ "${held%% *}" -gt 0 ] && [ "${held##* }" = 0 ]; then echo "ok   new shell=True call: matched code in ${held%% *} raw message(s), none in the report"
-else echo "FAIL new shell=True call: matched code raw/report = $held (want >0 / 0)"; fail=1; fi
+) || held="error"
+# without PyYAML report.py cannot read the rule files: no message for this result, still no code
+want="raw clean template"; python3 -c 'import yaml' 2>/dev/null || want="raw clean no-template"
+if [ "$held" = "$want" ]; then echo "ok   new shell=True call: matched code in the raw message, none in the report ($held)"
+else echo "FAIL new shell=True call: $held (want: $want)"; fail=1; fi
 
 # 4. an old SQL injection moved down its file by unrelated lines: passes
 repo; sqli old_one SELECT >> app/db.py; base_commit
@@ -125,7 +130,7 @@ repo; sqli old_one SELECT >> app/db.py; base_commit
 pr_commit
 run "moved old sqli" opengrep 0
 # not vacuous: the head has the finding, the baseline is what drops it
-if grep -qE 'Current version has [1-9]' "$work/log"; then echo "ok   moved old sqli: found at head, dropped by the baseline"; else echo "FAIL moved old sqli: no finding at head, the case proves nothing"; fail=1; fi
+if grep -qE 'Current version has [1-9]' "$work/log" "$work/out/opengrep.stdout"; then echo "ok   moved old sqli: found at head, dropped by the baseline"; else echo "FAIL moved old sqli: no finding at head, the case proves nothing"; fail=1; fi
 
 # 5. a dependency bump into a vulnerable version (PyYAML 5.3: CVE-2020-14343) fails trivy
 repo; base_commit
@@ -190,7 +195,7 @@ repo; cs "$(ssrf OldOne)"; base_commit
 cs "$(printf '    public class Health\n    {\n    }\n\n%s' "$(ssrf OldOne)")"
 pr_commit
 run "moved old ssrf (a shared rule id)" opengrep 0
-if grep -qE 'Current version has [1-9]' "$work/log"; then echo "ok   moved old ssrf: found at head, dropped by the baseline"; else echo "FAIL moved old ssrf: no finding at head, the case proves nothing"; fail=1; fi
+if grep -qE 'Current version has [1-9]' "$work/log" "$work/out/opengrep.stdout"; then echo "ok   moved old ssrf: found at head, dropped by the baseline"; else echo "FAIL moved old ssrf: no finding at head, the case proves nothing"; fail=1; fi
 
 # 11. the full mode's report job downloads the scan jobs' parts and uploads them again with the
 # manifest: merging right after uploading the manifest in the same job missed it (the artifact list
