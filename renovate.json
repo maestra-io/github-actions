@@ -24,17 +24,6 @@
     },
     {
       "customType": "regex",
-      "description": "DEPS_NPM of mcf-build.yml: the npm installed into the with-deps image.",
-      "managerFilePatterns": [
-        "/^\\.github/workflows/mcf-build\\.yml$/"
-      ],
-      "matchStrings": [
-        "DEPS_NPM: (?<depName>npm)@(?<currentValue>\\S+)"
-      ],
-      "datasourceTemplate": "npm"
-    },
-    {
-      "customType": "regex",
       "description": "BuildKit image in the driver-opts of setup-buildx/action.yml and of the workflow copies (issues-maestra#1649; scripts/test-dotnet-service-build.sh asserts every copy is equal, so all of them move in one PR). Looked up on Docker Hub, the source nora proxies, like DEPS_BASE above.",
       "managerFilePatterns": [
         "/^setup-buildx/action\\.yml$/",
@@ -69,19 +58,6 @@
         "node"
       ],
       "allowedVersions": "<25"
-    },
-    {
-      "description": "DEPS_NPM keeps the npm major that Node 24 bundles.",
-      "matchFileNames": [
-        ".github/workflows/mcf-build.yml"
-      ],
-      "matchPackageNames": [
-        "npm"
-      ],
-      "matchDatasources": [
-        "npm"
-      ],
-      "allowedVersions": "<12"
     },
     {
       "description": "python-version of actions/setup-python in collection-lint.yml and ansible-os-update.yml stays on 3.14: ansible/pyproject.toml pins requires-python ==3.14.*, and ansible-core 2.21 supports Python up to 3.14 (on 3.15 ansible-lint dies with `module 'dataclasses' has no attribute '_is_type'`, PR #79). Lift together with requires-python once an ansible-core release supports 3.15.",
