@@ -1889,18 +1889,17 @@ jobs:
           base="$PLAYWRIGHT_IMAGE:v$v-noble"
           d=$(docker buildx imagetools inspect "$base" --format '{{json .Manifest}}' | jq -r .digest) || d=
           [[ "$d" == sha256:* ]] || { echo "::error::nora does not serve $base (nora quarantines a new release for 3 days)"; exit 1; }
-          # No global npm: its bundled tar and minimatch put HIGH rows on every e2e image
-          # (issues-maestra#1877), and chart mcf-e2e >= 1.5.0 runs e2e:ci with node alone.
           {
             printf 'FROM %s@%s\n' "$base" "$d"
-            printf 'RUN rm -rf /usr/lib/node_modules/npm /usr/bin/npm /usr/bin/npx\n'
             printf 'WORKDIR /tests\nRUN chown pwuser:pwuser /tests\n'
             printf 'COPY --chown=pwuser:pwuser node_modules node_modules\n'
             # The Playwright image is frozen at its release: Ubuntu fixes (libbrotli1,
             # CVE-2026-111497) come from nora's apt mirror, renewed daily by BASE_REFRESH
             # (the UTC date). It sits after the node_modules COPY: the date re-runs every layer after it.
+            # The same RUN drops the global npm (its bundled tar and minimatch, issues-maestra#1877; chart
+            # mcf-e2e >= 1.5.0 runs e2e:ci with node alone): the upgrade of the nodejs package brings it back.
             printf 'ARG BASE_REFRESH\n'
-            printf 'RUN --mount=type=secret,id=PRIVATE_PACKAGES_TOKEN,required=true --mount=type=bind,from=packages.maestra.io/ecr-public/g5f9s8a4/nora-apt:1.0.0@sha256:cd5fcec38f8b7c4fdd283d41f49ac656751d4deed168111f89f44976a43a8178,target=/nora-apt,rw . /nora-apt/env.sh && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y && rm -rf /var/lib/apt/lists/*\n'
+            printf 'RUN --mount=type=secret,id=PRIVATE_PACKAGES_TOKEN,required=true --mount=type=bind,from=packages.maestra.io/ecr-public/g5f9s8a4/nora-apt:1.0.0@sha256:cd5fcec38f8b7c4fdd283d41f49ac656751d4deed168111f89f44976a43a8178,target=/nora-apt,rw . /nora-apt/env.sh && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y && rm -rf /var/lib/apt/lists/* /usr/lib/node_modules/npm /usr/bin/npm /usr/bin/npx\n'
             printf 'COPY --chown=pwuser:pwuser --exclude=node_modules . .\n'
             printf 'USER pwuser\n'
           } > "$RUNNER_TEMP/Dockerfile.e2e"
