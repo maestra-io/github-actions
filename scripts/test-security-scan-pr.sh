@@ -113,8 +113,9 @@ then echo "ok   new shell=True call: report check passes"; else echo "FAIL new s
 held=$(python3 - "$work/out/opengrep.json" "$work/rep/opengrep.json" <<'EOF'
 import json, sys
 raw, rep = (json.load(open(p))["results"] for p in sys.argv[1:3])
-print("raw" if any("subprocess.run" in r["extra"]["message"] for r in raw) else "no-raw",
-      "leak" if any("subprocess.run" in r["extra"]["message"] for r in rep) else "clean",
+# the raw message is the template with '$FUNC' filled in from the code
+print("raw" if any("$FUNC" not in r["extra"]["message"] and r["extra"]["message"] != x["extra"]["message"] for r, x in zip(raw, rep)) else "no-raw",
+      "leak" if any(r["extra"]["message"] == x["extra"]["message"] and x["extra"]["message"] for r, x in zip(raw, rep) if r["extra"].get("metavars")) else "clean",
       "template" if any("$FUNC" in r["extra"]["message"] for r in rep) else "no-template")
 EOF
 ) || held="error"
@@ -129,7 +130,7 @@ repo; sqli old_one SELECT >> app/db.py; base_commit
 pr_commit
 run "moved old sqli" opengrep 0
 # not vacuous: the head has the finding, the baseline is what drops it
-if grep -qE 'Current version has [1-9]' "$work/log"; then echo "ok   moved old sqli: found at head, dropped by the baseline"; else echo "FAIL moved old sqli: no finding at head, the case proves nothing"; fail=1; fi
+if grep -qE 'Current version has [1-9]' "$work/out/opengrep.stdout"; then echo "ok   moved old sqli: found at head, dropped by the baseline"; else echo "FAIL moved old sqli: no finding at head, the case proves nothing"; fail=1; fi
 
 # 5. a dependency bump into a vulnerable version (PyYAML 5.3: CVE-2020-14343) fails trivy
 repo; base_commit
@@ -194,7 +195,7 @@ repo; cs "$(ssrf OldOne)"; base_commit
 cs "$(printf '    public class Health\n    {\n    }\n\n%s' "$(ssrf OldOne)")"
 pr_commit
 run "moved old ssrf (a shared rule id)" opengrep 0
-if grep -qE 'Current version has [1-9]' "$work/log"; then echo "ok   moved old ssrf: found at head, dropped by the baseline"; else echo "FAIL moved old ssrf: no finding at head, the case proves nothing"; fail=1; fi
+if grep -qE 'Current version has [1-9]' "$work/out/opengrep.stdout"; then echo "ok   moved old ssrf: found at head, dropped by the baseline"; else echo "FAIL moved old ssrf: no finding at head, the case proves nothing"; fail=1; fi
 
 # 11. the full mode's report job downloads the scan jobs' parts and uploads them again with the
 # manifest: merging right after uploading the manifest in the same job missed it (the artifact list

@@ -74,12 +74,13 @@ opengrep)
   if [ -z "$changed" ]; then
     echo "the PR adds or changes no file: nothing to scan"; exit 0
   fi
-  # stdout dropped: opengrep prints every finding with its source lines there, --json-output or not
-  # (a rule for a hardcoded credential would print it). Findings are listed below by rule and place.
+  # stdout kept out of the log, in $OUT: opengrep prints every finding with its source lines there,
+  # --json-output or not (a rule for a hardcoded credential would print it). Findings are listed
+  # below by rule and place.
   rc=0
   "${OPENGREP:?}" scan --config "${OPENGREP_RULES:?}" --severity=ERROR --taint-intrafile \
     --no-rewrite-rule-ids --error --baseline-commit "$base" \
-    --json-output="$OUT/opengrep.json" . > /dev/null || rc=$?
+    --json-output="$OUT/opengrep.json" . > "$OUT/opengrep.stdout" || rc=$?
   [ "$rc" -le 1 ] || exit 2
   # Files of the PR that opengrep could not parse in full: named, not failed. Templates and
   # generated files never parse (60 of 2139 files of three of our repositories, 08.12.2026).
