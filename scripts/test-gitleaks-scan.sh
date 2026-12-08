@@ -39,6 +39,16 @@ run() { # <case> <want exit> [<pattern the output or summary must have>]
 repo; echo x > a.txt; commit a; merge
 run "clean PR" 0 "scanning 1 first-parent"
 
+# The central config in test paths: a provider's own token format is reported there too; a generic
+# key is not (and is outside them, so the second case is not vacuous).
+generic() { printf 'api_key = "%s"\n' "$(LC_ALL=C tr -dc 'a-f0-9' < <(head -c 4096 /dev/urandom) | head -c 40)"; }
+repo; mkdir tests; printf 'TOKEN = "%s"\n' "$(token)" > tests/fixture.py; commit secret; merge
+run "provider token in a test path" 2 '^::error file=tests/fixture\.py,line=1,title=gitleaks github-pat::'
+repo; mkdir tests; generic > tests/fixture.py; commit generic; merge
+run "generic key in a test path" 0
+repo; generic > settings.py; commit generic; merge
+run "generic key outside test paths" 2 'title=gitleaks generic-api-key::'
+
 repo; printf 'TOKEN = "%s"\n' "$(token)" > settings.py; commit secret; merge
 run "seeded secret: annotation" 2 '^::error file=settings\.py,line=1,title=gitleaks github-pat::'
 run "seeded secret: fingerprint in the summary" 2 '^[0-9a-f]{40}:settings\.py:github-pat:1$'
