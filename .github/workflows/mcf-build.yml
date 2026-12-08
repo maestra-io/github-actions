@@ -1748,6 +1748,102 @@ jobs:
           path: tests/node_modules
           key: mcf-tests-node-modules-${{ runner.os }}-${{ runner.arch }}-${{ inputs.node-version }}-${{ hashFiles('tests/package.json', 'tests/package-lock.json') }}
           fail-on-cache-miss: true
+      # The e2e image needs what the tests workspace runs, not the repo's tooling: its packages reach
+      # lefthook (a Go binary), npm and eslint through @mindbox-cloud/frontend-shared-configs, and
+      # a root workspace hands over every hoisted package (issues-maestra#1877: x/net, stdlib,
+      # minimatch, undici on all frontend-*-e2e). DEPS_PRUNE from the tests root, plus the unit-test
+      # runner the shared configs bring (vitest -> vite), which Playwright never loads.
+      - name: prune tooling from the tests dependencies
+        env:
+          LAYOUT: ${{ needs.version.outputs.tests-layout }}
+          DEPS_PRUNE: ${{ env.DEPS_PRUNE }} vitest @vitest/* vite @vitejs/*
+        run: |
+          # >>> e2e-prune (scripts/test-mcf-build-e2e-prune.sh runs this block)
+          if [ "$LAYOUT" = workspace ]; then dir=.; root=tests; trees=(node_modules tests/node_modules); else dir=tests; root=; trees=(tests/node_modules); fi
+          full="$RUNNER_TEMP/e2e-full"; rm -rf "$full"; mkdir -p "$full/tests"
+          # Hard links: the untouched tree comes back in seconds when the pruned one cannot list the tests.
+          for d in "${trees[@]}"; do
+            if [ -d "$d" ]; then cp -al "$d" "$full/$d"; fi
+          done
+          prune() { # prune <0|1>: 1 also keeps the app's own dependencies
+            (cd "$dir" && E2E_ROOT="$root" E2E_APP="$1" node - <<'EOF'
+          const fs = require('node:fs');
+          const NM = 'node_modules/';
+          const patterns = (process.env.DEPS_PRUNE || '').split(/\s+/).filter(Boolean);
+          const exact = new Set(patterns.filter((p) => !p.endsWith('*')));
+          const prefixes = patterns.filter((p) => p.endsWith('*')).map((p) => p.slice(0, -1));
+          const isPruned = (name) => exact.has(name) || prefixes.some((prefix) => name.startsWith(prefix));
+          const { packages, lockfileVersion } = JSON.parse(fs.readFileSync('package-lock.json', 'utf8'));
+          if (!packages || lockfileVersion < 2) {
+            throw new Error('package-lock.json needs lockfileVersion 2 or 3');
+          }
+          const ROOT = process.env.E2E_ROOT;
+          if (!packages[ROOT]) throw new Error(`package-lock.json has no package "${ROOT}"`);
+          const nameOf = (lockPath) => lockPath.slice(lockPath.lastIndexOf(NM) + NM.length);
+          function resolve(from, name) {
+            for (let base = from; ; ) {
+              const candidate = base ? `${base}/${NM}${name}` : `${NM}${name}`;
+              if (packages[candidate]) return candidate;
+              if (!base) return undefined;
+              const cut = base.lastIndexOf(`/${NM}`);
+              base = cut === -1 ? '' : base.slice(0, cut);
+            }
+          }
+          // What the tests list themselves stays, even a DEPS_PRUNE name (tsx, typescript, eslint...).
+          const own = packages[ROOT];
+          const direct = new Set(Object.keys({ ...own.dependencies, ...own.devDependencies, ...own.optionalDependencies }));
+          // A test may import what only the app declares (frontend-email-editor: the template renderer).
+          const app = process.env.E2E_APP === '1' && ROOT !== '' ? Object.keys(packages[''].dependencies ?? {}) : [];
+          const starts = [ROOT, ...app.map((name) => resolve('', name)).filter(Boolean)];
+          const keep = new Set(starts);
+          const queue = [...starts];
+          while (queue.length > 0) {
+            const current = queue.pop();
+            const entry = packages[current];
+            if (entry.link) {
+              if (packages[entry.resolved] && !keep.has(entry.resolved)) {
+                keep.add(entry.resolved);
+                queue.push(entry.resolved);
+              }
+              continue;
+            }
+            // An optional peer is the dependent's to do without (vite under the shared configs).
+            const peers = Object.keys(entry.peerDependencies ?? {}).filter((n) => !entry.peerDependenciesMeta?.[n]?.optional);
+            const names = [
+              ...Object.keys({ ...entry.dependencies, ...entry.optionalDependencies, ...(current === ROOT ? entry.devDependencies : undefined) }),
+              ...peers,
+            ];
+            for (const name of names) {
+              const target = resolve(current, name);
+              if (target === undefined || keep.has(target)) continue;
+              if (!direct.has(name) && isPruned(name)) continue;
+              keep.add(target);
+              queue.push(target);
+            }
+          }
+          const drop = Object.keys(packages).filter((p) => p.includes(NM) && !keep.has(p));
+          for (const lockPath of drop) {
+            fs.rmSync(lockPath, { recursive: true, force: true });
+          }
+          console.log(`pruned ${drop.length} of ${Object.keys(packages).filter((p) => p.includes(NM)).length} packages for ${ROOT || 'tests'}${app.length ? ' and the app dependencies' : ''}`);
+          EOF
+            )
+          }
+          bins() { for d in "${trees[@]}"; do if [ -d "$d/.bin" ]; then find "$d/.bin" -type l ! -exec test -e {} \; -delete || return 1; fi; done; }
+          fresh() { for d in "${trees[@]}"; do if [ -d "$full/$d" ]; then rm -rf "$d"; cp -al "$full/$d" "$d"; fi; done; }
+          # A release never fails on this step: the tests must still list with the pruned tree (first
+          # the tests' own dependencies, then with the app's too), otherwise the full one stays.
+          pruned=
+          for app in 0 1; do
+            if prune "$app" && bins && (cd tests && npm run --silent e2e:ci -- --list > "$RUNNER_TEMP/e2e-list.log" 2>&1); then
+              pruned=1; break
+            fi
+            tail -20 "$RUNNER_TEMP/e2e-list.log" 2>/dev/null || true
+            fresh
+          done
+          [ -n "$pruned" ] || echo "::warning::the tests do not list without DEPS_PRUNE: the e2e image keeps the full node_modules"
+          rm -rf "$full"
+          # <<< e2e-prune
       # Two layers, as in deps-image: node_modules stay in the gha cache while the lockfile does.
       - name: Dockerfile
         env:

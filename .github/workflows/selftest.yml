@@ -252,6 +252,8 @@ jobs:
         run: bash scripts/test-mcf-build-static.sh
       - name: mcf-build deps-prune, DEPS_PRUNE and what only it needs leave node_modules (workflow copy)
         run: bash scripts/test-mcf-build-deps-prune.sh
+      - name: mcf-build e2e-prune, the e2e image keeps the tests closure without DEPS_PRUNE, app and full fallbacks (workflow copy)
+        run: bash scripts/test-mcf-build-e2e-prune.sh
       - name: mcf-build localization-keys exit code and checks verdict (workflow copy)
         run: bash scripts/test-mcf-build-localization-keys.sh
       - name: mcf-build / npm-package-publish eslint --concurrency (workflow copies)
