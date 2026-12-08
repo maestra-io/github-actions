@@ -1487,14 +1487,15 @@ jobs:
           jq --arg h "${DEPS_BASE%%/*}" '.credHelpers[$h] = "nora"' "$cfg" > "$cfg.t" && mv "$cfg.t" "$cfg"
           {
             printf 'FROM %s\n' "$DEPS_BASE"
-            # DEPS_BASE (node:*-slim) is rebuilt upstream only every few weeks: Debian security
-            # fixes (openssl 3.5.10, zlib deb13u1) come from nora's apt mirror, renewed weekly by BASE_REFRESH.
-            printf 'ARG BASE_REFRESH\n'
-            printf 'RUN --mount=type=secret,id=PRIVATE_PACKAGES_TOKEN,required=true --mount=type=bind,from=packages.maestra.io/ecr-public/g5f9s8a4/nora-apt:1.0.0@sha256:cd5fcec38f8b7c4fdd283d41f49ac656751d4deed168111f89f44976a43a8178,target=/nora-apt,rw . /nora-apt/env.sh && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y && rm -rf /var/lib/apt/lists/*\n'
             [ ! -f "$RUNNER_TEMP/deps-npm/npm.tgz" ] || printf 'RUN --mount=type=bind,from=deps-npm,source=npm.tgz,target=/tmp/npm.tgz npm install -g --no-audit --no-fund /tmp/npm.tgz && npm cache clean --force\n'
             printf 'WORKDIR /app\nRUN chown 10001:10001 /app\n'
             printf 'COPY --chown=10001:10001 package.json package-lock.json ./\nCOPY --chown=10001:10001 node_modules node_modules\n'
             [ ! -d tests/node_modules ] || printf 'COPY --chown=10001:10001 tests/node_modules tests/node_modules\n'
+            # DEPS_BASE (node:*-slim) is rebuilt upstream only every few weeks: Debian security
+            # fixes (openssl 3.5.10, zlib deb13u1) come from nora's apt mirror, renewed daily by BASE_REFRESH
+            # (the UTC date). It sits after the node_modules COPY: the date re-runs every layer after it.
+            printf 'ARG BASE_REFRESH\n'
+            printf 'RUN --mount=type=secret,id=PRIVATE_PACKAGES_TOKEN,required=true --mount=type=bind,from=packages.maestra.io/ecr-public/g5f9s8a4/nora-apt:1.0.0@sha256:cd5fcec38f8b7c4fdd283d41f49ac656751d4deed168111f89f44976a43a8178,target=/nora-apt,rw . /nora-apt/env.sh && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y && rm -rf /var/lib/apt/lists/*\n'
             # node_modules are in the layers above: re-copying them cost ~1 min of COPY and ~2 min
             # of layer export per release (frontend-customers 1.1.37 -> 1.1.39: 280 s -> 121 s).
             printf 'COPY --chown=10001:10001 --exclude=node_modules --exclude=tests/node_modules . .\n'
@@ -1786,13 +1787,14 @@ jobs:
           {
             printf 'FROM %s AS npm\n' "$DEPS_BASE"
             printf 'FROM %s@%s\n' "$base" "$d"
-            # The Playwright image is frozen at its release: Ubuntu fixes (libbrotli1,
-            # CVE-2026-111497) come from nora's apt mirror, renewed weekly by BASE_REFRESH.
-            printf 'ARG BASE_REFRESH\n'
-            printf 'RUN --mount=type=secret,id=PRIVATE_PACKAGES_TOKEN,required=true --mount=type=bind,from=packages.maestra.io/ecr-public/g5f9s8a4/nora-apt:1.0.0@sha256:cd5fcec38f8b7c4fdd283d41f49ac656751d4deed168111f89f44976a43a8178,target=/nora-apt,rw . /nora-apt/env.sh && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y && rm -rf /var/lib/apt/lists/*\n'
             printf 'RUN rm -rf /usr/lib/node_modules/npm\nCOPY --from=npm /usr/local/lib/node_modules/npm /usr/lib/node_modules/npm\n'
             printf 'WORKDIR /tests\nRUN chown pwuser:pwuser /tests\n'
             printf 'COPY --chown=pwuser:pwuser node_modules node_modules\n'
+            # The Playwright image is frozen at its release: Ubuntu fixes (libbrotli1,
+            # CVE-2026-111497) come from nora's apt mirror, renewed daily by BASE_REFRESH
+            # (the UTC date). It sits after the node_modules COPY: the date re-runs every layer after it.
+            printf 'ARG BASE_REFRESH\n'
+            printf 'RUN --mount=type=secret,id=PRIVATE_PACKAGES_TOKEN,required=true --mount=type=bind,from=packages.maestra.io/ecr-public/g5f9s8a4/nora-apt:1.0.0@sha256:cd5fcec38f8b7c4fdd283d41f49ac656751d4deed168111f89f44976a43a8178,target=/nora-apt,rw . /nora-apt/env.sh && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y && rm -rf /var/lib/apt/lists/*\n'
             printf 'COPY --chown=pwuser:pwuser --exclude=node_modules . .\n'
             printf 'USER pwuser\nCMD ["npm","run","e2e:ci"]\n'
           } > "$RUNNER_TEMP/Dockerfile.e2e"
