@@ -158,13 +158,17 @@ jobs:
           done
           # The same scans unredacted (each completed mode), to files that stay on this runner: the
           # check fails when one of their secret values appears anywhere in the reports, or when an
-          # unredacted scan cannot run (its raw report is then missing). Nothing is printed.
+          # unredacted scan does not complete (its raw report is then missing). Nothing is printed.
+          # gitleaks writes the report of a partial scan too and then exits 1: that file lacks the
+          # secrets of what it did not reach, so it is no reference and is removed.
           umask 077
           for m in git dir; do
             [ -f "$r/gitleaks-$m.json" ] || continue
             opts=(); [ "$m" = dir ] || opts=(--log-opts=--max-count=50)
+            e=0
             "$RUNNER_TEMP/gitleaks" "$m" --no-banner --config "$RUNNER_TEMP/gitleaks.toml" "${opts[@]}" --log-level error \
-              --exit-code 0 --report-format json --report-path "$RUNNER_TEMP/unredacted-$m.json" . >/dev/null 2>&1 || true
+              --exit-code 0 --report-format json --report-path "$RUNNER_TEMP/unredacted-$m.json" . >/dev/null 2>&1 || e=$?
+            [ "$e" = 0 ] || { echo "gitleaks $m, unredacted reference: did not complete (exit $e)"; rm -f "$RUNNER_TEMP/unredacted-$m.json"; }
           done
           rc=0
           python3 "$RUNNER_TEMP/report.py" check "$r" "${raws[@]}" || rc=1
