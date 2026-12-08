@@ -112,7 +112,7 @@ held=$(python3 - "$root/security-scan" "$work/out/opengrep.json" "$work/rep/open
 import json, sys
 sys.path.insert(0, sys.argv[1]); import report
 raw, rep = json.load(open(sys.argv[2]))["results"], json.load(open(sys.argv[3]))["results"]
-held = lambda rs: sum(1 for r, x in zip(raw, rs) for _, t in report.metavar_texts(r["extra"]) if t.search(x["extra"].get("message") or ""))
+held = lambda rs: sum(1 for r, x in zip(raw, rs) for _, t in report.metavar_texts(r, {})[0] if t.search(x["extra"].get("message") or ""))
 print(held(raw), held(rep))
 EOF
 ) || held="0 error"
