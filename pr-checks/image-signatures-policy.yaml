@@ -144,6 +144,14 @@ spec:
               subjectRegExp: "^https://github\\.com/bank-vaults/[^/]+/\\.github/workflows/artifacts\\.yaml@refs/tags/.*$"
         ctlog:
           url: https://rekor.sigstore.dev
+    - name: litellm
+      cosign:
+        keyless:
+          identities:
+            - issuer: https://token.actions.githubusercontent.com
+              subjectRegExp: "^https://github\\.com/BerriAI/project-releaser/\\.github/workflows/release\\.yml@refs/heads/main$"
+        ctlog:
+          url: https://rekor.sigstore.dev
     - name: litellm0
       cosign:
         key:
@@ -193,7 +201,7 @@ spec:
     - expression: "variables.refs.filter(i, image(i).registry() + '/' + image(i).repository() in ['ghcr.io/bank-vaults/bank-vaults', 'ghcr.io/bank-vaults/vault-operator']).all(i, verifyImageSignatures(i, [attestors.bankvaults]) \u003e 0)"
       message: "image of bank-vaults is not signed by its publisher"
     # litellm: one verifying key or identity is enough.
-    - expression: "variables.refs.filter(i, image(i).registry() + '/' + image(i).repository() in ['ghcr.io/berriai/litellm', 'ghcr.io/berriai/litellm-database', 'ghcr.io/berriai/litellm-non_root']).all(i, verifyImageSignatures(i, [attestors.litellm0, attestors.litellm1]) \u003e 0)"
+    - expression: "variables.refs.filter(i, image(i).registry() + '/' + image(i).repository() in ['ghcr.io/berriai/litellm', 'ghcr.io/berriai/litellm-database', 'ghcr.io/berriai/litellm-non_root']).all(i, verifyImageSignatures(i, [attestors.litellm, attestors.litellm0, attestors.litellm1]) \u003e 0)"
       message: "image of litellm is not signed by its publisher"
     # chainguard: one verifying key or identity is enough.
     - expression: "variables.refs.filter(i, image(i).registry() + '/' + image(i).repository() in ['cgr.dev/chainguard/nginx']).all(i, verifyImageSignatures(i, [attestors.chainguard]) \u003e 0)"
@@ -344,6 +352,14 @@ spec:
               subjectRegExp: "^https://github\\.com/bank-vaults/[^/]+/\\.github/workflows/artifacts\\.yaml@refs/tags/.*$"
         ctlog:
           url: https://rekor.sigstore.dev
+    - name: litellm
+      cosign:
+        keyless:
+          identities:
+            - issuer: https://token.actions.githubusercontent.com
+              subjectRegExp: "^https://github\\.com/BerriAI/project-releaser/\\.github/workflows/release\\.yml@refs/heads/main$"
+        ctlog:
+          url: https://rekor.sigstore.dev
     - name: litellm0
       cosign:
         key:
@@ -393,7 +409,7 @@ spec:
     - expression: "variables.refs.filter(i, image(i).registry() + '/' + image(i).repository() in ['ghcr.io/bank-vaults/bank-vaults', 'ghcr.io/bank-vaults/vault-operator']).all(i, verifyImageSignatures(i, [attestors.bankvaults]) \u003e 0)"
       message: "image of bank-vaults is not signed by its publisher"
     # litellm: one verifying key or identity is enough.
-    - expression: "variables.refs.filter(i, image(i).registry() + '/' + image(i).repository() in ['ghcr.io/berriai/litellm', 'ghcr.io/berriai/litellm-database', 'ghcr.io/berriai/litellm-non_root']).all(i, verifyImageSignatures(i, [attestors.litellm0, attestors.litellm1]) \u003e 0)"
+    - expression: "variables.refs.filter(i, image(i).registry() + '/' + image(i).repository() in ['ghcr.io/berriai/litellm', 'ghcr.io/berriai/litellm-database', 'ghcr.io/berriai/litellm-non_root']).all(i, verifyImageSignatures(i, [attestors.litellm, attestors.litellm0, attestors.litellm1]) \u003e 0)"
       message: "image of litellm is not signed by its publisher"
     # chainguard: one verifying key or identity is enough.
     - expression: "variables.refs.filter(i, image(i).registry() + '/' + image(i).repository() in ['cgr.dev/chainguard/nginx']).all(i, verifyImageSignatures(i, [attestors.chainguard]) \u003e 0)"
@@ -544,6 +560,14 @@ spec:
               subjectRegExp: "^https://github\\.com/bank-vaults/[^/]+/\\.github/workflows/artifacts\\.yaml@refs/tags/.*$"
         ctlog:
           url: https://rekor.sigstore.dev
+    - name: litellm
+      cosign:
+        keyless:
+          identities:
+            - issuer: https://token.actions.githubusercontent.com
+              subjectRegExp: "^https://github\\.com/BerriAI/project-releaser/\\.github/workflows/release\\.yml@refs/heads/main$"
+        ctlog:
+          url: https://rekor.sigstore.dev
     - name: litellm0
       cosign:
         key:
@@ -593,7 +617,7 @@ spec:
     - expression: "variables.refs.filter(i, image(i).registry() + '/' + image(i).repository() in ['ghcr.io/bank-vaults/bank-vaults', 'ghcr.io/bank-vaults/vault-operator']).all(i, verifyImageSignatures(i, [attestors.bankvaults]) \u003e 0)"
       message: "image of bank-vaults is not signed by its publisher"
     # litellm: one verifying key or identity is enough.
-    - expression: "variables.refs.filter(i, image(i).registry() + '/' + image(i).repository() in ['ghcr.io/berriai/litellm', 'ghcr.io/berriai/litellm-database', 'ghcr.io/berriai/litellm-non_root']).all(i, verifyImageSignatures(i, [attestors.litellm0, attestors.litellm1]) \u003e 0)"
+    - expression: "variables.refs.filter(i, image(i).registry() + '/' + image(i).repository() in ['ghcr.io/berriai/litellm', 'ghcr.io/berriai/litellm-database', 'ghcr.io/berriai/litellm-non_root']).all(i, verifyImageSignatures(i, [attestors.litellm, attestors.litellm0, attestors.litellm1]) \u003e 0)"
       message: "image of litellm is not signed by its publisher"
     # chainguard: one verifying key or identity is enough.
     - expression: "variables.refs.filter(i, image(i).registry() + '/' + image(i).repository() in ['cgr.dev/chainguard/nginx']).all(i, verifyImageSignatures(i, [attestors.chainguard]) \u003e 0)"
