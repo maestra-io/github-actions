@@ -70,14 +70,18 @@ def trivy(raw):
 
 
 def source_text(path, mv, files):
-    """The scanned file's text at a metavariable's range (opengrep's offsets count bytes), or None."""
+    """The scanned file's text at a metavariable's range (opengrep's offsets count bytes), or None.
+    Only a file under the current directory, the scan's root, is read: the path comes from a report."""
     try:
         a, b = mv["start"]["offset"], mv["end"]["offset"]
         if path not in files:
-            with open(path, "rb") as fh:
+            root, full = os.path.realpath("."), os.path.realpath(path)
+            if os.path.commonpath([root, full]) != root:
+                return None
+            with open(full, "rb") as fh:
                 files[path] = fh.read()
         return files[path][a:b].decode("utf-8", "replace") if 0 <= a < b <= len(files[path]) else None
-    except (KeyError, TypeError, OSError):
+    except (KeyError, TypeError, ValueError, OSError):
         return None
 
 
@@ -208,12 +212,14 @@ def self_test():
     o = opengrep(og)
     assert o["errors"] == 1 and "lines" not in o["results"][0]["extra"]
     assert o["results"][0]["extra"]["SnippetSHA256"] == h("run: echo ${{ x }}")
-    src = tempfile.mkdtemp()  # the scanned files: a metavariable's source text is read at its byte offsets
+    # the scanned files, under the current directory as in the scan: a metavariable's source text is
+    # read at its byte offsets
+    os.chdir(tempfile.mkdtemp())
 
     def put(name, content):
-        with open(os.path.join(src, name), "wb") as fh:
+        with open(name, "wb") as fh:
             fh.write(content.encode())
-        return os.path.join(src, name)
+        return name
 
     def mv(path, text, abstract=None):
         with open(path, "rb") as fh:
@@ -244,7 +250,15 @@ def self_test():
     assert opengrep(og3)["results"][0]["extra"]["message"] == "assignment to $OBJ.innerHTML from $VAL"
     # the file is not there (or the offsets are): what the message holds is unknown, so no message
     og4 = json.loads(json.dumps(og3))
-    og4["results"][0]["path"] = os.path.join(src, "gone.js")
+    og4["results"][0]["path"] = "gone.js"
+    assert opengrep(og4)["results"][0]["extra"]["message"] == ""
+    # nor is a file outside the scan's root read, whatever the report says its path is
+    outside = os.path.join(tempfile.mkdtemp(), "s.js")
+    with open(j, "rb") as a, open(outside, "wb") as b:
+        b.write(a.read())
+    og4["results"][0]["path"] = outside
+    assert opengrep(og4)["results"][0]["extra"]["message"] == ""
+    og4["results"][0]["path"] = os.path.join("..", os.path.basename(os.path.dirname(outside)), "s.js")
     assert opengrep(og4)["results"][0]["extra"]["message"] == ""
     del og4["results"][0]["extra"]["metavars"]["$VAL"]["start"]
     og4["results"][0]["path"] = j
