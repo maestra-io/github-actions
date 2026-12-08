@@ -901,9 +901,11 @@ top of each file.
 
 Layer cache freshness: a Dockerfile stage that installs from apt/apk or the network
 without a pin declares `ARG BASE_REFRESH` directly before its first such `RUN`;
-`dotnet-service-build.yml` and `service-build.yml` pass the ISO week (`YYYY-Www`, e.g. `2026-W45`) as that
-build-arg, so the stage is rebuilt on the first build of a new week instead of being served
-from the layer cache (sticky disk, `type=gha`) for as long as it lives. A Dockerfile without
+`dotnet-service-build.yml`, `service-build.yml` and `mcf-build.yml` pass the UTC date (`YYYY-MM-DD`) as that
+build-arg, so the stage is rebuilt on the first build of a new day instead of being served
+from the layer cache (sticky disk, `type=gha`) for as long as it lives. It was the ISO week until
+[issues-maestra#1877](https://github.com/maestra-io/issues-maestra/issues/1877): a build early in the week cached
+the pre-fix openssl (nora holds a new Debian package 3 days) and every rebuild until Monday reused it. A Dockerfile without
 the ARG only gets BuildKit's "build-arg not consumed" warning.
 
 | workflow | does | GitLab original |
