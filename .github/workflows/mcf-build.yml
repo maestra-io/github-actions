@@ -1830,12 +1830,24 @@ jobs:
           }
           bins() { for d in "${trees[@]}"; do if [ -d "$d/.bin" ]; then find "$d/.bin" -type l ! -exec test -e {} \; -delete || return 1; fi; done; }
           fresh() { for d in "${trees[@]}"; do if [ -d "$full/$d" ]; then rm -rf "$d"; cp -al "$full/$d" "$d"; fi; done; }
+          # Listing loads every test file and opens no page; a config may require BASE_URL.
+          list() { (cd tests && BASE_URL=https://e2e-list.invalid npm run --silent e2e:ci -- --list --pass-with-no-tests > "$1" 2>&1); }
+          first_error() { grep -m1 -E 'Error' "$1" || true; }
+          # A suite that does not list even with every package (frontend-core-v2 builds its tests from
+          # data its globalSetup fetches) is judged by its first error: the pruned tree must fail the
+          # same way, never on a module or a binary it lost.
+          base_ok=; list "$RUNNER_TEMP/e2e-list-full.log" && base_ok=1
           # A release never fails on this step: the tests must still list with the pruned tree (first
           # the tests' own dependencies, then with the app's too), otherwise the full one stays.
           pruned=
           for app in 0 1; do
-            if prune "$app" && bins && (cd tests && npm run --silent e2e:ci -- --list > "$RUNNER_TEMP/e2e-list.log" 2>&1); then
-              pruned=1; break
+            if prune "$app" && bins; then
+              if list "$RUNNER_TEMP/e2e-list.log"; then pruned=1; break; fi
+              if [ -z "$base_ok" ] && ! grep -qE 'Cannot find (module|package)|ERR_MODULE_NOT_FOUND|not found' "$RUNNER_TEMP/e2e-list.log" \
+                && [ "$(first_error "$RUNNER_TEMP/e2e-list.log")" = "$(first_error "$RUNNER_TEMP/e2e-list-full.log")" ]; then
+                echo "the tests do not list with every package either, same first error: $(first_error "$RUNNER_TEMP/e2e-list.log")"
+                pruned=1; break
+              fi
             fi
             tail -20 "$RUNNER_TEMP/e2e-list.log" 2>/dev/null || true
             fresh

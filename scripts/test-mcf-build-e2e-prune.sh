@@ -73,6 +73,22 @@ grep -qF '::warning::the tests do not list without DEPS_PRUNE' <<<"$out" || { ec
 [ -L "$r/node_modules/.bin/lefthook" ] || { echo "FAIL .bin not restored"; exit 1; }
 echo "mcf-build e2e-prune full fallback: ok"
 
+# A suite that does not list even with every package (data from globalSetup): the pruned tree
+# is kept when it fails with the same first error, and not when it fails on a module it lost.
+r="$work/base"; setup "$r" '["playwright"]'
+printf 'require("playwright");\nthrow new Error("Cannot read .tmp/manifests.json");\n' > "$r/tests/list.js"
+out=$(run "$r" workspace)
+want='node_modules/kept-dep node_modules/playwright node_modules/shared-configs '
+[ "$(left "$r")" = "$want" ] || { printf 'FAIL same first error\n  got:  %s\n  want: %s\n%s\n' "$(left "$r")" "$want" "$out"; exit 1; }
+grep -q 'same first error: .*Cannot read .tmp/manifests.json' <<<"$out" || { echo "FAIL no same-error line: $out"; exit 1; }
+r="$work/base2"; setup "$r" '["playwright"]'
+printf 'require("playwright"); require("eslint");\nthrow new Error("Cannot read .tmp/manifests.json");\n' > "$r/tests/list.js"
+before=$(left "$r")
+out=$(run "$r" workspace)
+[ "$(left "$r")" = "$before" ] || { printf 'FAIL lost module accepted\n  got:  %s\n' "$(left "$r")"; exit 1; }
+grep -qF '::warning::the tests do not list without DEPS_PRUNE' <<<"$out" || { echo "FAIL no warning: $out"; exit 1; }
+echo "mcf-build e2e-prune suite that never lists: ok"
+
 # tests/ with its own lockfile: tests/node_modules is pruned from tests/package-lock.json.
 r="$work/lf"; rm -rf "$r"; mkdir -p "$r/tests" "$r/.rt"
 jq '{lockfileVersion, packages: (.packages | {"": .tests} + with_entries(select(.key | startswith("node_modules/") and . != "node_modules/tests" and . != "node_modules/app-lib" and . != "node_modules/eslint" and . != "node_modules/minimatch")))}' \
