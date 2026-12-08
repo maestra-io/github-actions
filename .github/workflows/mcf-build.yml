@@ -127,9 +127,8 @@
 #             earlier attempt pushed from this commit is kept (ecr-release-check, all three jobs). release waits for it.
 #   e2e-image  tests/ with tests/node_modules (a root workspace's hoisted packages copied in) ->
 #             ECR <image>-e2e:<release> on PLAYWRIGHT_IMAGE:v<@playwright/test>-noble@<digest>, user
-#             pwuser, CMD npm run e2e:ci, the base's global npm replaced by DEPS_BASE's (an older
-#             Playwright image ships an npm whose bundled tar has a CRITICAL CVE); chart mcf-e2e
-#             runs it against ci-gate after the upload at promotion. Only with tests/e2e/,
+#             pwuser, no global npm (its bundled tar/minimatch, issues-maestra#1877): chart mcf-e2e
+#             (>= 1.5.0, e2e:ci with node alone) runs it against ci-gate after the upload at promotion. Only with tests/e2e/,
 #             alongside image and deps-image on pool=build (gha cache scope mcf-e2e-<image>);
 #             release waits for it, a skipped one (no tests/e2e/) holds nothing.
 #   release   git tag + GitHub Release <release>; a PR labelled `hotfix` also gets
@@ -1878,12 +1877,11 @@ jobs:
           base="$PLAYWRIGHT_IMAGE:v$v-noble"
           d=$(docker buildx imagetools inspect "$base" --format '{{json .Manifest}}' | jq -r .digest) || d=
           [[ "$d" == sha256:* ]] || { echo "::error::nora does not serve $base (nora quarantines a new release for 3 days)"; exit 1; }
-          # The base's global npm bundles its own tar and friends, frozen with that Playwright image
-          # (v1.62.1: tar 7.5.15, CVE-2026-59873): DEPS_BASE's npm, which Renovate moves, replaces it.
+          # No global npm: its bundled tar and minimatch put HIGH rows on every e2e image
+          # (issues-maestra#1877), and chart mcf-e2e >= 1.5.0 runs e2e:ci with node alone.
           {
-            printf 'FROM %s AS npm\n' "$DEPS_BASE"
             printf 'FROM %s@%s\n' "$base" "$d"
-            printf 'RUN rm -rf /usr/lib/node_modules/npm\nCOPY --from=npm /usr/local/lib/node_modules/npm /usr/lib/node_modules/npm\n'
+            printf 'RUN rm -rf /usr/lib/node_modules/npm /usr/bin/npm /usr/bin/npx\n'
             printf 'WORKDIR /tests\nRUN chown pwuser:pwuser /tests\n'
             printf 'COPY --chown=pwuser:pwuser node_modules node_modules\n'
             # The Playwright image is frozen at its release: Ubuntu fixes (libbrotli1,
@@ -1892,7 +1890,7 @@ jobs:
             printf 'ARG BASE_REFRESH\n'
             printf 'RUN --mount=type=secret,id=PRIVATE_PACKAGES_TOKEN,required=true --mount=type=bind,from=packages.maestra.io/ecr-public/g5f9s8a4/nora-apt:1.0.0@sha256:cd5fcec38f8b7c4fdd283d41f49ac656751d4deed168111f89f44976a43a8178,target=/nora-apt,rw . /nora-apt/env.sh && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y && rm -rf /var/lib/apt/lists/*\n'
             printf 'COPY --chown=pwuser:pwuser --exclude=node_modules . .\n'
-            printf 'USER pwuser\nCMD ["npm","run","e2e:ci"]\n'
+            printf 'USER pwuser\n'
           } > "$RUNNER_TEMP/Dockerfile.e2e"
           echo "Playwright $v, tests/ ($LAYOUT), base $base@$d"
           # <<< e2e-image-context
