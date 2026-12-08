@@ -658,10 +658,11 @@ jobs:
             || echo "::warning::nora image cache: docker load failed, images come from nora"
       # <<< nora-image-cache restore
 
-      # ISO week for a Dockerfile's `ARG BASE_REFRESH` (README, layer cache): a new value
+      # UTC date (daily, not the ISO week: a Debian fix released mid-week stayed cached
+      # until Monday, issues-maestra#1877) for a Dockerfile's `ARG BASE_REFRESH` (README, layer cache): a new value
       # rebuilds the apt/apk stages the cache would otherwise serve forever.
       - id: week
-        run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+        run: echo "week=$(date -u +%F)" >> "$GITHUB_OUTPUT"
       # ── Dockerfile stage (GitLab .run-docker-test) ───────────────────────
       - if: ${{ inputs.docker-test-target != '' }}
         id: buildx
@@ -1635,11 +1636,12 @@ jobs:
         if: ${{ inputs.graphql-schemas }}
         run: tar -xzvf "$RUNNER_TEMP/graphql-schemas.tgz"
 
-      # ISO week for a Dockerfile's `ARG BASE_REFRESH` (README, layer cache): a new value
+      # UTC date (daily, not the ISO week: a Debian fix released mid-week stayed cached
+      # until Monday, issues-maestra#1877) for a Dockerfile's `ARG BASE_REFRESH` (README, layer cache): a new value
       # rebuilds the apt/apk stages the cache would otherwise serve forever. One value per
       # job: the push build below must hit the cache of the first build.
       - id: week
-        run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+        run: echo "week=$(date -u +%F)" >> "$GITHUB_OUTPUT"
       # base-image: an OCI layout from the cache `test` filled, handed to the build
       # as the named context the Dockerfile's FROM refers to.
       - name: uses ${{ needs.version.outputs.base-name }}?

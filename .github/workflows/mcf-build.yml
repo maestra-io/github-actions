@@ -1611,10 +1611,11 @@ jobs:
         with:
           dockerfile: ${{ runner.temp }}/Dockerfile.deps
           name: deps-image
-      # ISO week for the Dockerfile's `ARG BASE_REFRESH`: a new value reruns the apt upgrade
+      # UTC date (daily, not the ISO week: a Debian fix released mid-week stayed cached
+      # until Monday, issues-maestra#1877) for the Dockerfile's `ARG BASE_REFRESH`: a new value reruns the apt upgrade
       # the gha layer cache would otherwise serve forever.
       - id: week
-        run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+        run: echo "week=$(date -u +%F)" >> "$GITHUB_OUTPUT"
       # Its own token, minted right before the build: the one above (npm) is minutes old by now.
       - name: mint packages token (apt)
         id: apt-token
@@ -1861,10 +1862,11 @@ jobs:
           path: ${{ runner.temp }}/nora-images
           key: ${{ steps.nora-images-3-pack.outputs.key }}
       # <<< nora-image-cache save
-      # ISO week for the Dockerfile's `ARG BASE_REFRESH`: a new value reruns the apt upgrade
+      # UTC date (daily, not the ISO week: a Debian fix released mid-week stayed cached
+      # until Monday, issues-maestra#1877) for the Dockerfile's `ARG BASE_REFRESH`: a new value reruns the apt upgrade
       # the gha layer cache would otherwise serve forever.
       - id: week
-        run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+        run: echo "week=$(date -u +%F)" >> "$GITHUB_OUTPUT"
       # Minted right before the build: the apt RUN is the second layer, minutes away.
       - name: mint packages token
         id: token
