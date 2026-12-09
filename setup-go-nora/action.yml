@@ -109,5 +109,12 @@ runs:
           ${{ steps.install.outputs.gomodcache }}
           ${{ steps.install.outputs.gocache }}
         key: setup-go-nora-${{ runner.os }}-${{ runner.arch }}-go-${{ steps.install.outputs.version }}-${{ hashFiles(inputs.cache-dependency-path || '**/go.sum') }}-${{ steps.cache-epoch.outputs.c }}
+        # A go.sum change falls back to the newest cache of this Go version: the build cache is
+        # content-addressed, so only the changed modules and their dependents recompile (a full
+        # miss cost provider-cloudflare 699 s build + 1136 s tests against 11 + 15 s warm,
+        # issues-maestra#1812). The go command trims build cache entries unused for 5 days.
+        # ponytail: the module cache is never trimmed, so modules of earlier go.sum versions ride
+        # along in every later save; prune it before the save if the cache size starts to matter.
         restore-keys: |
           setup-go-nora-${{ runner.os }}-${{ runner.arch }}-go-${{ steps.install.outputs.version }}-${{ hashFiles(inputs.cache-dependency-path || '**/go.sum') }}
+          setup-go-nora-${{ runner.os }}-${{ runner.arch }}-go-${{ steps.install.outputs.version }}-
