@@ -1086,7 +1086,7 @@ jobs:
       # setup-dotnet's inputs, the SDKs from nora raw instead of builds.dotnet.microsoft.com
       # (dotnet-nora, README; issues-maestra#1649).
       - if: ${{ inputs.docker-test-target == '' && (inputs.test-command == '' || (inputs.test-image == '' && hashFiles('**/*.csproj') != '')) }}
-        uses: maestra-io/github-actions/dotnet-nora@df604c89ca5bf64808e602c7b027034a307268b7 # v1.122.5
+        uses: maestra-io/github-actions/dotnet-nora@d8186474d5bd6a752d087417b6f67bcba10fde72 # v1.123.3
         with:
           dotnet-version: |
             ${{ steps.sdk.outputs.version }}
@@ -2019,7 +2019,7 @@ jobs:
           # <<< sdk-version
       # No dotnet-version and no global.json: the runner image's SDK.
       - if: ${{ steps.cpm.outputs.props != '[]' && (steps.sdk.outputs.version != '' || hashFiles('global.json') != '') }}
-        uses: maestra-io/github-actions/dotnet-nora@df604c89ca5bf64808e602c7b027034a307268b7 # v1.122.5
+        uses: maestra-io/github-actions/dotnet-nora@d8186474d5bd6a752d087417b6f67bcba10fde72 # v1.123.3
         with:
           dotnet-version: ${{ steps.sdk.outputs.version }}
           global-json-file: ${{ steps.sdk.outputs.file }}

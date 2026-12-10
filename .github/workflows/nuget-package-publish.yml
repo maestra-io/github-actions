@@ -233,7 +233,7 @@ jobs:
           echo "SDKs: ${versions//$'\n'/ }"
           # sdk-set: end
       # setup-dotnet syntax, from nora raw instead of builds.dotnet.microsoft.com (README).
-      - uses: maestra-io/github-actions/dotnet-nora@df604c89ca5bf64808e602c7b027034a307268b7 # v1.122.5
+      - uses: maestra-io/github-actions/dotnet-nora@d8186474d5bd6a752d087417b6f67bcba10fde72 # v1.123.3
         with:
           dotnet-version: ${{ steps.sdk.outputs.versions }}
           global-json-file: ${{ inputs.dotnet-version == '' && steps.sdk.outputs.global-json == 'true' && hashFiles('global.json') != '' && 'global.json' || '' }}
