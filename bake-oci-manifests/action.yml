@@ -474,12 +474,25 @@ runs:
         DIGEST: ${{ steps.push.outputs.digest }}
       # A re-run after a later step failed finds this digest already signed, and the
       # .sig tag is immutable (TAG_INVALID): skip it rather than fail the re-run.
+      # The public Rekor log fails uploads for minutes at a time (sigstore incident
+      # 2026-12-11) and cosign's own retries span about a second: 5 attempts over
+      # ~2.5 min, each after checking that the one before did not push the .sig.
       run: |
-        if aws ecr describe-images --repository-name "$IMAGE_MANIFESTS" \
-             --image-ids "imageTag=sha256-${DIGEST#sha256:}.sig" >/dev/null 2>&1; then
+        signed() {
+          aws ecr describe-images --repository-name "$IMAGE_MANIFESTS" \
+            --image-ids "imageTag=sha256-${DIGEST#sha256:}.sig" >/dev/null 2>&1
+        }
+        if signed; then
           echo "${IMAGE_MANIFESTS}@${DIGEST} already signed: sign skipped"; exit 0
         fi
-        cosign sign --yes "${ECR_REGISTRY}/${IMAGE_MANIFESTS}@${DIGEST}"
+        for i in 1 2 3 4 5; do
+          timeout 300 cosign sign --yes "${ECR_REGISTRY}/${IMAGE_MANIFESTS}@${DIGEST}" && exit 0
+          signed && { echo "${IMAGE_MANIFESTS}@${DIGEST} signed by attempt $i"; exit 0; }
+          [ "$i" -lt 5 ] || break
+          echo "::warning::cosign sign attempt $i failed, retrying in $((i * 15))s"
+          sleep $((i * 15))
+        done
+        echo "::error::cosign sign failed 5 times (https://status.sigstore.dev)"; exit 1
 
     # The identity the clusters check (spec.verify of the *-manifests
     # OCIRepositories in maestra-io/fluxcd): a signature they would refuse
