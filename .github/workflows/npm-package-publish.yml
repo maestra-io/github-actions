@@ -21,7 +21,8 @@
 #
 # Version source: semantic-release, exactly as on GitLab: the job runs the
 # package's own `npm run release`, which reads the commits since the last vX.Y.Z
-# tag, publishes and tags. The package's release config must use
+# tag, publishes and tags. semantic-release itself comes from the job (step
+# "install semantic-release"), not from the package's dependencies. The package's release config must use
 # @semantic-release/github (not /gitlab) and needs the GitLab-era tags in the
 # GitHub repository, or it restarts from 1.0.0.
 #
@@ -322,6 +323,37 @@ jobs:
             } else {
               await github.rest.issues.createComment({ owner, repo, issue_number, body: body.join('\n') });
             }
+
+      # semantic-release is not a dependency of the package (frontend-shared-configs dropped it):
+      # @semantic-release/npm depends on npm, which bundles tar 7, and every consumer lockfile
+      # carried tar's HIGH advisories, which no npm release fixes. Exact versions from nora (its
+      # npm cooldown applies to the transitive ones). `npm run` puts the package's own
+      # node_modules/.bin first, so a package that still lists semantic-release keeps using it.
+      # The shared config loads plugins from semantic-release's own directory, i.e. from here.
+      # Its own token: on nora the install takes minutes, and the release token below must
+      # still be valid when semantic-release publishes.
+      - name: mint semantic-release install token
+        id: tools-token
+        if: ${{ inputs.release && github.event_name != 'pull_request' }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          AUDIENCE: ${{ inputs.packages-audience }}
+        with:
+          script: |
+            const t = await core.getIDToken(process.env.AUDIENCE);
+            core.setSecret(t);
+            core.setOutput('token', t);
+
+      - name: install semantic-release
+        if: ${{ inputs.release && github.event_name != 'pull_request' }}
+        env:
+          NPM_TOKEN: ${{ steps.tools-token.outputs.token }}
+        run: |
+          tools="$RUNNER_TEMP/semantic-release"
+          NPM_CONFIG_USERCONFIG="$PWD/.npmrc" npm install --prefix "$tools" --no-save --no-package-lock \
+            --no-audit --no-fund --ignore-scripts \
+            semantic-release@25.0.5 @semantic-release/git@11.0.1 conventional-changelog-conventionalcommits@10.2.1
+          echo "$tools/node_modules/.bin" >> "$GITHUB_PATH"
 
       # Fresh token: tests may outlive the first one.
       - name: mint release token
