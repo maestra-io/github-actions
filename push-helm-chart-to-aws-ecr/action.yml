@@ -220,11 +220,29 @@ runs:
         [[ "$digest" == sha256:* ]] || { echo "::error::no digest for ${REPOSITORY}:${VERSION} (${digest})"; exit 1; }
         ref="${REGISTRY}/${REPOSITORY}@${digest}"
         aws ecr get-login-password | cosign login "$REGISTRY" --username AWS --password-stdin >/dev/null
-        if err=$(aws ecr describe-images --repository-name "$REPOSITORY" \
-             --image-ids "imageTag=sha256-${digest#sha256:}.sig" 2>&1 >/dev/null); then
+        sig_probe() {
+          aws ecr describe-images --repository-name "$REPOSITORY" \
+            --image-ids "imageTag=sha256-${digest#sha256:}.sig" 2>&1 >/dev/null
+        }
+        # The public Rekor log fails uploads for minutes at a time (sigstore incident
+        # 2026-12-11) and cosign's own retries span about a second: 5 attempts over
+        # ~2.5 min, each after checking that the one before did not push the
+        # immutable .sig tag (signing again would fail TAG_INVALID).
+        sign_retry() {
+          local i
+          for i in 1 2 3 4 5; do
+            timeout 300 cosign sign --yes "$ref" && return 0
+            sig_probe >/dev/null && { echo "${ref} signed by attempt $i"; return 0; }
+            [ "$i" -lt 5 ] || break
+            echo "::warning::cosign sign attempt $i failed, retrying in $((i * 15))s"
+            sleep $((i * 15))
+          done
+          echo "::error::cosign sign failed 5 times (https://status.sigstore.dev)"; return 1
+        }
+        if err=$(sig_probe); then
           echo "${ref} already signed: sign skipped"
         elif [[ "$err" == *ImageNotFoundException* ]]; then
-          cosign sign --yes "$ref"
+          sign_retry
         else
           echo "$err" >&2; exit 1
         fi
